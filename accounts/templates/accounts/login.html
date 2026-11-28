@@ -1,6 +1,23 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><title>Log in</title></head><body>
-<h1>Log in</h1>
-<form method="post">{% csrf_token %}{{ form.as_p }}<button type="submit">Log in</button></form>
-<p><a href="{% url 'register' %}">Register</a></p>
-</body></html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <title>Log in</title>
+</head>
+<body>
+    <h1>Log in</h1>
+    {% if messages %}
+    <ul class="messages">
+        {% for message in messages %}
+        <li>{{ message }}</li>
+        {% endfor %}
+    </ul>
+    {% endif %}
+    <form method="post">
+        {% csrf_token %}
+        {{ form.as_p }}
+        <button type="submit">Log in</button>
+    </form>
+    <p><a href="{% url 'register' %}">Register</a></p>
+</body>
+</html>
