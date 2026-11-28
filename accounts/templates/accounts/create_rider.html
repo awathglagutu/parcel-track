@@ -1,16 +1,11 @@
-<!doctype html>
-<html lang="en">
-<head>
-    <meta charset="utf-8">
-    <title>Create rider</title>
-</head>
-<body>
-    <h1>Create rider</h1>
-    <form method="post">
-        {% csrf_token %}
-        {{ form.as_p }}
-        <button type="submit">Create rider</button>
-    </form>
-    <p><a href="{% url 'admin_home' %}">Back to Admin Home</a></p>
-</body>
-</html>
+{% extends "base.html" %}
+{% block title %}Create Rider — ParcelTrack Lite{% endblock %}
+{% block content %}
+<h1>Create Rider Account</h1>
+<form method="post">
+    {% csrf_token %}
+    {{ form.as_p }}
+    <button type="submit" class="btn btn-primary">Create Rider</button>
+</form>
+<p style="margin-top:12px;"><a href="{% url 'admin_home' %}">← Back to Admin Home</a></p>
+{% endblock %}

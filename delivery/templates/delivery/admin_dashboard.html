@@ -1,0 +1,71 @@
+{% extends "base.html" %}
+{% block title %}Admin — Parcel Dashboard{% endblock %}
+{% block content %}
+<h1>Parcel Dashboard</h1>
+
+<div class="card-row">
+    <div class="card"><div class="count">{{ counts.registered }}</div><div class="label">Registered</div></div>
+    <div class="card"><div class="count">{{ counts.assigned }}</div><div class="label">Assigned</div></div>
+    <div class="card"><div class="count">{{ counts.out_for_delivery }}</div><div class="label">Out for Delivery</div></div>
+    <div class="card"><div class="count">{{ counts.delivered }}</div><div class="label">Delivered</div></div>
+    <div class="card"><div class="count">{{ counts.failed }}</div><div class="label">Failed</div></div>
+</div>
+
+<div class="search-box">
+    <form method="get" action="{% url 'admin_dashboard' %}">
+        <input type="text" name="search" placeholder="Search Tracking No. or Recipient Name" value="{{ search_query }}">
+        <button type="submit" class="btn btn-success btn-sm">Search</button>
+        {% if search_query %}
+        <a href="{% url 'admin_dashboard' %}" class="btn btn-sm" style="background:#95a5a6;color:#fff;">Clear</a>
+        {% endif %}
+    </form>
+</div>
+
+<table>
+    <thead>
+        <tr>
+            <th>Tracking Number</th>
+            <th>Recipient</th>
+            <th>Seller</th>
+            <th>Status</th>
+            <th>Assigned Rider</th>
+            <th>Created</th>
+            <th>Action</th>
+        </tr>
+    </thead>
+    <tbody>
+        {% for parcel in parcels %}
+        <tr>
+            <td>{{ parcel.tracking_number }}</td>
+            <td>{{ parcel.recipient_name }}</td>
+            <td>{{ parcel.seller.username }}</td>
+            <td>{{ parcel.status }}</td>
+            <td>{{ parcel.assigned_rider.username|default:"-" }}</td>
+            <td>{{ parcel.created_at|date:"Y-m-d H:i" }}</td>
+            <td>
+                {% if parcel.status == "Registered" or parcel.status == "Failed" %}
+                <form method="post" action="{% url 'assign_rider' parcel.pk %}" style="display:flex;gap:4px;align-items:center;">
+                    {% csrf_token %}
+                    <select name="rider" required>
+                        <option value="">Select rider</option>
+                        {% for rider in riders %}
+                        <option value="{{ rider.pk }}">{{ rider.username }}</option>
+                        {% endfor %}
+                    </select>
+                    <button type="submit" class="btn btn-primary btn-sm">Assign</button>
+                </form>
+                {% elif parcel.status == "Delivered" %}
+                <a href="{% url 'serve_proof' parcel.pk %}" class="btn btn-sm btn-success" target="_blank">View Proof</a>
+                {% else %}
+                —
+                {% endif %}
+            </td>
+        </tr>
+        {% empty %}
+        <tr><td colspan="7">No parcels found.</td></tr>
+        {% endfor %}
+    </tbody>
+</table>
+
+<p><a href="{% url 'admin_home' %}">← Back to Admin Home</a></p>
+{% endblock %}

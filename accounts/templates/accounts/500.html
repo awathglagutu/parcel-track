@@ -1,12 +1,7 @@
-<!doctype html>
-<html lang="en">
-<head>
-    <meta charset="utf-8">
-    <title>500 Internal Server Error</title>
-</head>
-<body>
-    <h1>500 - Server Error</h1>
-    <p>{{ message|default:"An internal error occurred. Please contact the administrator." }}</p>
-    <p><a href="{% url 'login' %}">Return to Login</a></p>
-</body>
-</html>
+{% extends "base.html" %}
+{% block title %}500 Server Error — ParcelTrack Lite{% endblock %}
+{% block content %}
+<h1>500 — Server Error</h1>
+<p>{{ message|default:"An internal error occurred. Please contact the administrator." }}</p>
+<p><a href="{% url 'login' %}">Return to Login</a></p>
+{% endblock %}

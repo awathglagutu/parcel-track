@@ -1,0 +1,37 @@
+{% extends "base.html" %}
+{% block title %}Track Parcel — ParcelTrack Lite{% endblock %}
+{% block content %}
+<h1>Track Your Parcel</h1>
+
+<div class="search-box">
+    <form method="get" action="{% url 'public_track' %}" onsubmit="event.preventDefault(); var v=document.getElementById('tracking_input').value.trim(); if(v) window.location.href='{% url 'public_track' %}'+encodeURIComponent(v)+'/';">
+        <input type="text" id="tracking_input" name="tracking_number" value="{{ tracking_number|default:'' }}" placeholder="Enter Tracking Number (e.g. TRK-XXXX)" required>
+        <button type="submit" class="btn btn-success">Track</button>
+    </form>
+</div>
+
+{% if error %}
+<p style="color:red; font-weight:bold;">{{ error }}</p>
+{% endif %}
+
+{% if history %}
+<h3>Tracking: {{ tracking_number }}</h3>
+<p><strong>Current Status:</strong> {{ current_status }}</p>
+<table style="max-width:500px;">
+    <thead>
+        <tr>
+            <th>Status</th>
+            <th>Date &amp; Time</th>
+        </tr>
+    </thead>
+    <tbody>
+        {% for status, updated_at in history %}
+        <tr>
+            <td>{{ status }}</td>
+            <td>{{ updated_at|date:"Y-m-d H:i:s" }}</td>
+        </tr>
+        {% endfor %}
+    </tbody>
+</table>
+{% endif %}
+{% endblock %}
