@@ -1,60 +1,54 @@
-<!doctype html>
-<html lang="en">
-<head>
-    <meta charset="utf-8">
-    <title>{{ role }} home</title>
-</head>
-<body>
-    <h1>{{ role }} home</h1>
-    <p>Logged in as: <strong>{{ request.user.username }}</strong> (Role: {{ role }})</p>
+{% extends "base.html" %}
+{% block title %}{{ role }} Home — ParcelTrack Lite{% endblock %}
+{% block content %}
+<h1>{{ role }} Home</h1>
+<p>Logged in as: <strong>{{ request.user.username }}</strong> (Role: {{ role }})</p>
 
-    {% if messages %}
-    <ul class="messages">
-        {% for message in messages %}
-        <li>{{ message }}</li>
+{% if role == "Seller" %}
+<h2>Quick Actions</h2>
+<p><a href="{% url 'register_parcel' %}" class="btn btn-primary">Register New Parcel</a></p>
+<p><a href="{% url 'my_parcels' %}" class="btn btn-success">View My Parcels</a></p>
+{% endif %}
+
+{% if role == "Rider" %}
+<h2>Quick Actions</h2>
+<p><a href="{% url 'rider_dashboard' %}" class="btn btn-primary">My Deliveries Dashboard</a></p>
+{% endif %}
+
+{% if role == "Admin" %}
+<h2>Quick Actions</h2>
+<p><a href="{% url 'admin_dashboard' %}" class="btn btn-primary">Parcel Dashboard</a></p>
+<p><a href="{% url 'create_rider' %}" class="btn btn-success">Create Rider Account</a></p>
+
+{% if riders %}
+<h2>Rider Accounts Management</h2>
+<table>
+    <thead>
+        <tr>
+            <th>Username</th>
+            <th>Email</th>
+            <th>Status</th>
+            <th>Action</th>
+        </tr>
+    </thead>
+    <tbody>
+        {% for rider in riders %}
+        <tr>
+            <td>{{ rider.username }}</td>
+            <td>{{ rider.email|default:"-" }}</td>
+            <td>{% if rider.is_active %}<span class="badge-active">Active</span>{% else %}<span class="badge-disabled">Disabled</span>{% endif %}</td>
+            <td>
+                <form method="post" action="{% url 'toggle_rider_active' rider.id %}" style="display:inline;">
+                    {% csrf_token %}
+                    <button type="submit" class="btn btn-sm {% if rider.is_active %}btn-danger{% else %}btn-success{% endif %}">
+                        {% if rider.is_active %}Disable Account{% else %}Enable Account{% endif %}
+                    </button>
+                </form>
+            </td>
+        </tr>
         {% endfor %}
-    </ul>
-    {% endif %}
-
-    <p><a href="{% url 'change_password' %}">Change password</a></p>
-
-    {% if role == "Admin" %}
-    <p><a href="{% url 'create_rider' %}">Create rider</a></p>
-
-    {% if riders %}
-    <h2>Rider Accounts Management</h2>
-    <table border="1" cellpadding="5" cellspacing="0">
-        <thead>
-            <tr>
-                <th>Username</th>
-                <th>Email</th>
-                <th>Status</th>
-                <th>Action</th>
-            </tr>
-        </thead>
-        <tbody>
-            {% for rider in riders %}
-            <tr>
-                <td>{{ rider.username }}</td>
-                <td>{{ rider.email|default:"-" }}</td>
-                <td>{% if rider.is_active %}<span style="color:green;">Active</span>{% else %}<span style="color:red;">Disabled</span>{% endif %}</td>
-                <td>
-                    <form method="post" action="{% url 'toggle_rider_active' rider.id %}" style="display:inline;">
-                        {% csrf_token %}
-                        <button type="submit">{% if rider.is_active %}Disable Account{% else %}Enable Account{% endif %}</button>
-                    </form>
-                </td>
-            </tr>
-            {% endfor %}
-        </tbody>
-    </table>
-    {% endif %}
-    {% endif %}
-
-    <br>
-    <form method="post" action="{% url 'logout' %}">
-        {% csrf_token %}
-        <button type="submit">Log out</button>
-    </form>
-</body>
-</html>
+    </tbody>
+</table>
+{% endif %}
+{% endif %}
+{% endblock %}

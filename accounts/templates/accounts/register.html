@@ -1,6 +1,11 @@
-<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><title>Register</title></head><body>
-<h1>Seller registration</h1>
-<form method="post">{% csrf_token %}{{ form.as_p }}<button type="submit">Register</button></form>
-<p><a href="{% url 'login' %}">Log in</a></p>
-</body></html>
+{% extends "base.html" %}
+{% block title %}Seller Registration — ParcelTrack Lite{% endblock %}
+{% block content %}
+<h1>Seller Registration</h1>
+<form method="post">
+    {% csrf_token %}
+    {{ form.as_p }}
+    <button type="submit" class="btn btn-primary">Register</button>
+</form>
+<p style="margin-top:12px;"><a href="{% url 'login' %}">Already have an account? Log in</a></p>
+{% endblock %}

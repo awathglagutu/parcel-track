@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+{% block title %}Register Parcel — ParcelTrack Lite{% endblock %}
+{% block content %}
+<h1>Register a New Parcel</h1>
+<form method="post">
+    {% csrf_token %}
+    {% for field in form %}
+    <div class="form-group">
+        <label for="{{ field.id_for_label }}">{{ field.label }}</label>
+        {{ field }}
+        {{ field.errors }}
+    </div>
+    {% endfor %}
+    <button type="submit" class="btn btn-primary">Register Parcel</button>
+</form>
+<p style="margin-top:12px;"><a href="{% url 'my_parcels' %}">← Back to My Parcels</a></p>
+{% endblock %}

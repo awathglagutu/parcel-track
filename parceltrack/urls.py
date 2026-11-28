@@ -5,7 +5,7 @@ The `urlpatterns` list routes URLs to views. For more information please see:
     https://docs.djangoproject.com/en/6.1/topics/http/urls/
 """
 from django.contrib import admin
-from django.urls import path
+from django.urls import include, path
 
 from accounts import views as account_views
 
@@ -21,6 +21,8 @@ urlpatterns = [
     path('admin-home/', account_views.admin_home, name='admin_home'),
     path('admin-home/riders/create/', account_views.create_rider, name='create_rider'),
     path('admin-home/riders/<int:rider_id>/toggle/', account_views.toggle_rider_active, name='toggle_rider_active'),
+    # Delivery app (parcels, tracking, rider dashboard, admin dashboard)
+    path('', include('delivery.urls')),
 ]
 
 handler403 = 'accounts.views.permission_denied_view'
