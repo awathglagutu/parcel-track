@@ -1,0 +1,514 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>ParcelTrack | Rider Dashboard</title>
+
+    <style>
+        * {
+            box-sizing: border-box;
+        }
+
+        body {
+            margin: 0;
+            font-family: 'Segoe UI', Arial, sans-serif;
+            background: #f3f6fd;
+            color: #172b49;
+        }
+
+        .topbar {
+            height: 76px;
+            background: #14243e;
+            color: white;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 0 30px;
+        }
+
+        .brand {
+            font-size: 25px;
+            font-weight: 800;
+        }
+
+        .brand span {
+            color: #55dfc6;
+        }
+
+        .layout {
+            display: flex;
+            min-height: calc(100vh - 76px);
+        }
+
+        .sidebar {
+            width: 220px;
+            flex-shrink: 0;
+            background: #1c3150;
+            padding: 30px 15px;
+            color: #b8cbe3;
+        }
+
+        .menu-item {
+            display: block;
+            padding: 15px;
+            border-radius: 10px;
+            margin-bottom: 12px;
+            font-weight: 600;
+        }
+
+        .menu-item.active {
+            background: #31547e;
+            color: white;
+        }
+
+        .content {
+            flex: 1;
+            min-width: 0;
+            padding: 35px;
+        }
+
+        .subtitle {
+            color: #718096;
+        }
+
+        .cards {
+            display: grid;
+            grid-template-columns: repeat(4, minmax(0, 1fr));
+            gap: 18px;
+            margin: 28px 0;
+        }
+
+        .card {
+            padding: 24px;
+            border-radius: 16px;
+            box-shadow: 0 5px 18px #15263f0a;
+        }
+
+        .card h3 {
+            margin: 0;
+            font-size: 14px;
+        }
+
+        .card .number {
+            font-size: 36px;
+            font-weight: 800;
+            margin-top: 12px;
+        }
+
+        .blue {
+            background: #e1eaff;
+            color: #275cbd;
+        }
+
+        .orange {
+            background: #fff0d6;
+            color: #b86a0a;
+        }
+
+        .green {
+            background: #dcfce7;
+            color: #15803d;
+        }
+
+        .red {
+            background: #ffe1e4;
+            color: #b91c1c;
+        }
+
+        .panel {
+            background: white;
+            border-radius: 16px;
+            padding: 25px;
+            box-shadow: 0 5px 18px #15263f0a;
+        }
+
+        .table-wrap {
+            overflow-x: auto;
+        }
+
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            min-width: 650px;
+        }
+
+        th, td {
+            padding: 17px 12px;
+            text-align: left;
+            border-bottom: 1px solid #e8edf5;
+        }
+
+        th {
+            color: #64748b;
+            font-size: 13px;
+            background: #f8faff;
+        }
+
+        .badge {
+            display: inline-block;
+            padding: 7px 12px;
+            border-radius: 20px;
+            font-size: 12px;
+            font-weight: 700;
+        }
+
+        .btn {
+            border: none;
+            padding: 10px 14px;
+            border-radius: 8px;
+            color: white;
+            font-weight: 600;
+            cursor: pointer;
+        }
+
+        .btn-blue {
+            background: #2563eb;
+        }
+
+        .btn-green {
+            background: #16a34a;
+        }
+
+        .btn-red {
+            background: #dc2626;
+        }
+
+        .btn:hover {
+            filter: brightness(0.9);
+        }
+
+        .logout {
+            background: white;
+            color: #172b49;
+            padding: 10px 20px;
+            border: none;
+            border-radius: 8px;
+            cursor: pointer;
+        }
+
+        .actions {
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+        }
+
+        .upload-form {
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+        }
+
+        .upload-form input {
+            max-width: 220px;
+        }
+
+        .message {
+            background: #dbeafe;
+            border-left: 4px solid #2563eb;
+            padding: 14px;
+            margin: 18px 0;
+            border-radius: 8px;
+        }
+
+        @media (max-width: 1100px) {
+            .cards {
+                grid-template-columns: repeat(2, 1fr);
+            }
+        }
+
+        @media (max-width: 700px) {
+            .sidebar {
+                display: none;
+            }
+
+            .content {
+                padding: 20px;
+            }
+
+            .cards {
+                grid-template-columns: repeat(2, 1fr);
+            }
+
+            .topbar {
+                padding: 0 16px;
+            }
+
+            .brand {
+                font-size: 20px;
+            }
+        }
+    </style>
+</head>
+
+<body>
+
+    <!-- HEADER -->
+    <header class="topbar">
+
+        <div class="brand">
+            📦 Parcel<span>Track</span>
+        </div>
+
+        <form method="post" action="{% url 'logout' %}">
+            {% csrf_token %}
+
+            <button type="submit" class="logout">
+                Logout
+            </button>
+        </form>
+
+    </header>
+
+    <div class="layout">
+
+        <!-- SIDEBAR -->
+        <aside class="sidebar">
+
+            <div class="menu-item active">
+                📊 Dashboard
+            </div>
+
+            <div class="menu-item">
+                📦 My Parcels
+            </div>
+
+            <div class="menu-item">
+                🚚 Delivery Updates
+            </div>
+
+        </aside>
+
+        <!-- MAIN CONTENT -->
+        <main class="content">
+
+            <h1>
+                Welcome back, {{ request.user.username }}! 👋
+            </h1>
+
+            <p class="subtitle">
+                Here's your delivery overview.
+            </p>
+
+            <!-- MESSAGES -->
+            {% for message in messages %}
+
+                <div class="message">
+                    {{ message }}
+                </div>
+
+            {% endfor %}
+
+            <!-- SUMMARY CARDS -->
+            <section class="cards">
+
+                <div class="card blue">
+                    <h3>📦 Assigned</h3>
+                    <div class="number">
+                        {{ assigned_count }}
+                    </div>
+                </div>
+
+                <div class="card orange">
+                    <h3>🚚 Out for Delivery</h3>
+                    <div class="number">
+                        {{ out_count }}
+                    </div>
+                </div>
+
+                <div class="card green">
+                    <h3>✅ Delivered</h3>
+                    <div class="number">
+                        {{ delivered_count }}
+                    </div>
+                </div>
+
+                <div class="card red">
+                    <h3>⚠️ Failed</h3>
+                    <div class="number">
+                        {{ failed_count }}
+                    </div>
+                </div>
+
+            </section>
+
+            <!-- PARCEL TABLE -->
+            <section class="panel">
+
+                <h2>📋 My Assigned Parcels</h2>
+
+                <div class="table-wrap">
+
+                    <table>
+
+                        <thead>
+                            <tr>
+                                <th>Tracking Number</th>
+                                <th>Recipient</th>
+                                <th>Address</th>
+                                <th>Status</th>
+                                <th>Action</th>
+                            </tr>
+                        </thead>
+
+                        <tbody>
+
+                            {% for parcel in parcels %}
+
+                            <tr>
+
+                                <!-- TRACKING NUMBER -->
+                                <td>
+                                    <strong>
+                                        {{ parcel.tracking_number }}
+                                    </strong>
+                                </td>
+
+                                <!-- RECIPIENT -->
+                                <td>
+                                    {{ parcel.recipient_name }}
+                                </td>
+
+                                <!-- ADDRESS -->
+                                <td>
+                                    {{ parcel.recipient_address }}
+                                </td>
+
+                                <!-- STATUS -->
+                                <td>
+
+                                    {% if parcel.status == "Assigned" %}
+
+                                        <span class="badge blue">
+                                            Assigned
+                                        </span>
+
+                                    {% elif parcel.status == "Out for Delivery" %}
+
+                                        <span class="badge orange">
+                                            Out for Delivery
+                                        </span>
+
+                                    {% elif parcel.status == "Delivered" %}
+
+                                        <span class="badge green">
+                                            Delivered
+                                        </span>
+
+                                    {% elif parcel.status == "Failed" %}
+
+                                        <span class="badge red">
+                                            Failed
+                                        </span>
+
+                                    {% else %}
+
+                                        {{ parcel.status }}
+
+                                    {% endif %}
+
+                                </td>
+
+                                <!-- ACTION -->
+                                <td>
+
+                                    {% if parcel.status == "Assigned" %}
+
+                                        <form method="post"
+                                              action="{% url 'update_delivery_status' parcel.id %}">
+
+                                            {% csrf_token %}
+
+                                            <input type="hidden"
+                                                   name="status"
+                                                   value="Out for Delivery">
+
+                                            <button type="submit"
+                                                    class="btn btn-blue">
+                                                Start Delivery
+                                            </button>
+
+                                        </form>
+
+                                    {% elif parcel.status == "Out for Delivery" %}
+
+                                        <div class="actions">
+
+                                            <!-- PHOTO UPLOAD -->
+                                            <form method="post"
+                                                  class="upload-form"
+                                                  enctype="multipart/form-data"
+                                                  action="{% url 'upload_delivery_proof' parcel.id %}">
+
+                                                {% csrf_token %}
+
+                                                <label>
+                                                    Upload Delivery Photo:
+                                                </label>
+
+                                                <input type="file"
+                                                       name="photo"
+                                                       accept=".jpg,.jpeg,.png,image/jpeg,image/png"
+                                                       required>
+
+                                                <button type="submit"
+                                                        class="btn btn-green">
+                                                    Upload & Deliver
+                                                </button>
+
+                                            </form>
+
+                                            <!-- FAILED DELIVERY -->
+                                            <form method="post"
+                                                  action="{% url 'update_delivery_status' parcel.id %}">
+
+                                                {% csrf_token %}
+
+                                                <button type="submit"
+                                                        name="status"
+                                                        value="Failed"
+                                                        class="btn btn-red">
+                                                    Failed
+                                                </button>
+
+                                            </form>
+
+                                        </div>
+
+                                    {% else %}
+
+                                        <strong>
+                                            Completed
+                                        </strong>
+
+                                    {% endif %}
+
+                                </td>
+
+                            </tr>
+
+                            {% empty %}
+
+                            <tr>
+                                <td colspan="5">
+                                    No assigned parcels found.
+                                </td>
+                            </tr>
+
+                            {% endfor %}
+
+                        </tbody>
+
+                    </table>
+
+                </div>
+
+            </section>
+
+        </main>
+
+    </div>
+
+</body>
+</html>

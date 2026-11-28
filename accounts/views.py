@@ -1,18 +1,37 @@
-from django.contrib.auth import login, logout
-from django.contrib.auth.forms import AuthenticationForm
-from django.shortcuts import redirect, render
+import logging
+from django.contrib import messages
+from django.contrib.auth import login, logout, update_session_auth_hash
+from django.contrib.auth.decorators import login_required
+from django.contrib.auth.forms import AuthenticationForm, PasswordChangeForm
+from django.core.exceptions import PermissionDenied
+from django.shortcuts import get_object_or_404, redirect, render
 from django.views.decorators.http import require_POST
 
 from .decorators import role_required
 from .forms import RiderCreateForm, SellerRegisterForm
+from .models import User
+from .signals import ip
 
-ROLE_HOME = {"seller": "seller_home", "rider": "rider_home", "admin": "admin_home"}
+log = logging.getLogger("security")
+
+ROLE_HOME = {
+    "seller": "seller_home",
+    "rider": "rider_home",
+    "admin": "admin_home",
+}
+
+
+def root_redirect(request):
+    if request.user.is_authenticated:
+        return redirect(ROLE_HOME.get(request.user.role, "login"))
+    return redirect("login")
 
 
 def register(request):
     form = SellerRegisterForm(request.POST or None)
     if request.method == "POST" and form.is_valid():
-        form.save()
+        user = form.save()
+        log.info("SELLER_REGISTER user=%s ip=%s", user.username, ip(request))
         return redirect("login")
     return render(request, "accounts/register.html", {"form": form})
 
@@ -21,14 +40,14 @@ def login_view(request):
     form = AuthenticationForm(request, data=request.POST or None)
     if request.method == "POST" and form.is_valid():
         user = form.get_user()
-        login(request, user)
+        login(request, user)                 # verifies hash earlier, cycles session key here
         return redirect(ROLE_HOME.get(user.role, "login"))
     return render(request, "accounts/login.html", {"form": form})
 
 
 @require_POST
 def logout_view(request):
-    logout(request)
+    logout(request)                          # flushes the session
     return redirect("login")
 
 
@@ -44,13 +63,60 @@ def rider_home(request):
 
 @role_required("admin")
 def admin_home(request):
-    return render(request, "accounts/home.html", {"role": "Admin"})
+    riders = User.objects.filter(role=User.Role.RIDER).order_by("username")
+    return render(request, "accounts/home.html", {"role": "Admin", "riders": riders})
 
 
 @role_required("admin")
 def create_rider(request):
     form = RiderCreateForm(request.POST or None)
     if request.method == "POST" and form.is_valid():
-        form.save()
+        rider = form.save()
+        log.info("RIDER_CREATE admin=%s rider=%s ip=%s", request.user.username, rider.username, ip(request))
         return redirect("admin_home")
     return render(request, "accounts/create_rider.html", {"form": form})
+
+
+@login_required
+def change_password(request):
+    if not request.user.is_active:
+        raise PermissionDenied
+    if request.method == "POST":
+        form = PasswordChangeForm(user=request.user, data=request.POST)
+        if form.is_valid():
+            form.save()
+            update_session_auth_hash(request, form.user)
+            log.info("PASSWORD_CHANGE_OK user=%s ip=%s", request.user.username, ip(request))
+            messages.success(request, "Your password has been changed successfully.")
+            return redirect(ROLE_HOME.get(request.user.role, "login"))
+        else:
+            log.warning("PASSWORD_CHANGE_FAIL user=%s ip=%s", request.user.username, ip(request))
+    else:
+        form = PasswordChangeForm(user=request.user)
+    return render(request, "accounts/change_password.html", {"form": form})
+
+
+@role_required("admin")
+@require_POST
+def toggle_rider_active(request, rider_id):
+    rider = get_object_or_404(User, id=rider_id, role=User.Role.RIDER)
+    rider.is_active = not rider.is_active
+    rider.save()
+    status_str = "active" if rider.is_active else "disabled"
+    log.info("RIDER_STATUS_CHANGE admin=%s rider=%s status=%s ip=%s", request.user.username, rider.username, status_str, ip(request))
+    messages.success(request, f"Rider '{rider.username}' is now {status_str}.")
+    return redirect("admin_home")
+
+
+def permission_denied_view(request, exception=None):
+    log.warning("PERMISSION_DENIED user=%s path=%s ip=%s", getattr(request.user, "username", "anonymous"), request.path, ip(request))
+    return render(request, "accounts/403.html", {"message": "Access denied. You do not have permission to access this page."}, status=403)
+
+
+def not_found_view(request, exception=None):
+    return render(request, "accounts/404.html", {"message": "The requested resource could not be found."}, status=404)
+
+
+def server_error_view(request):
+    log.error("SERVER_ERROR path=%s ip=%s", request.path, ip(request))
+    return render(request, "accounts/500.html", {"message": "An internal server error occurred. Please contact the administrator."}, status=500)
