@@ -1,37 +1,56 @@
 {% extends "base.html" %}
-{% block title %}Track Parcel — ParcelTrack Lite{% endblock %}
+{% block title %}{% if tracking_number %}{{ tracking_number }}{% else %}Track a parcel{% endif %}{% endblock %}
 {% block content %}
-<h1>Track Your Parcel</h1>
-
-<div class="search-box">
-    <form method="get" action="{% url 'public_track' %}" onsubmit="event.preventDefault(); var v=document.getElementById('tracking_input').value.trim(); if(v) window.location.href='{% url 'public_track' %}'+encodeURIComponent(v)+'/';">
-        <input type="text" id="tracking_input" name="tracking_number" value="{{ tracking_number|default:'' }}" placeholder="Enter Tracking Number (e.g. TRK-XXXX)" required>
-        <button type="submit" class="btn btn-success">Track</button>
+<section class="track-hero">
+    <h1>Where's my parcel?</h1>
+    <p>Enter the tracking number from your seller. You'll see each step of the delivery. Your name, phone number and address are never shown here.</p>
+    <form method="get" action="{% url 'public_track' %}" class="waybill" role="search">
+        <label for="tracking_input" class="sr-only">Tracking number</label>
+        <input type="text" id="tracking_input" name="tracking_number" maxlength="20"
+               value="{{ form.tracking_number.value|default_if_none:'' }}"
+               placeholder="TRK-1A2B3C4D5E" autocomplete="off" autocapitalize="characters" spellcheck="false" required>
+        <button type="submit" class="btn btn-tape">Track parcel</button>
     </form>
-</div>
+    {{ form.tracking_number.errors }}
+</section>
 
 {% if error %}
-<p style="color:red; font-weight:bold;">{{ error }}</p>
+<div class="alert" role="alert">{{ error }}</div>
 {% endif %}
 
 {% if history %}
-<h3>Tracking: {{ tracking_number }}</h3>
-<p><strong>Current Status:</strong> {{ current_status }}</p>
-<table style="max-width:500px;">
-    <thead>
-        <tr>
-            <th>Status</th>
-            <th>Date &amp; Time</th>
-        </tr>
-    </thead>
-    <tbody>
-        {% for status, updated_at in history %}
-        <tr>
-            <td>{{ status }}</td>
-            <td>{{ updated_at|date:"Y-m-d H:i:s" }}</td>
-        </tr>
-        {% endfor %}
-    </tbody>
-</table>
+<div class="grid-2">
+    <section class="panel">
+        <p class="muted small" style="margin:0 0 4px">Tracking number <span class="trk">{{ tracking_number }}</span></p>
+        <div class="big-status">
+            <span class="now">{{ current_status }}</span>
+        </div>
+        <div class="journey{% if current_status == 'Failed' %} failed{% endif %}" aria-label="Delivery progress">
+            {% for step in steps %}
+            <div class="stop{% if step.current %} current{% elif step.done %} done{% endif %}">
+                <span class="pin" aria-hidden="true"></span>{{ step.label }}
+            </div>
+            {% endfor %}
+        </div>
+        {% if current_status == "Failed" %}
+        <p class="muted">The rider could not deliver this parcel. KirimCepat will arrange another attempt; please contact your seller if you need it sooner.</p>
+        {% elif current_status == "Delivered" %}
+        <p class="muted">This parcel has been delivered. If you haven't received it, contact your seller.</p>
+        {% endif %}
+    </section>
+
+    <section class="panel">
+        <h2>History</h2>
+        <ol class="route" reversed>
+            {% for status, updated_at in history reversed %}
+            <li class="st-{{ status|slugify }}{% if forloop.first %} is-latest{% endif %}">
+                <span class="dot" aria-hidden="true"></span>
+                <div class="what">{{ status }}</div>
+                <div class="when">{{ updated_at|date:"D, j M Y" }} at {{ updated_at|date:"g:i A" }}</div>
+            </li>
+            {% endfor %}
+        </ol>
+    </section>
+</div>
 {% endif %}
 {% endblock %}

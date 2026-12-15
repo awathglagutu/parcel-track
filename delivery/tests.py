@@ -60,7 +60,7 @@ class ParcelRegistrationTests(TestCase):
         self.client.force_login(self.seller)
         for i in range(5):
             self.client.post(reverse("register_parcel"), {
-                "recipient_name": f"User{i}",
+                "recipient_name": f"User {chr(65 + i)}",
                 "recipient_phone": "0123456789",
                 "recipient_address": f"Addr {i}",
                 "weight": "1.00",
@@ -109,17 +109,17 @@ class SellerMyParcelsTests(TestCase):
             username="seller2", password="StrongPass!456", role=User.Role.SELLER
         )
         self.p1 = Parcel.objects.create(
-            tracking_number="TRK-SELLER1A",
+            tracking_number="TRK-5E11E01A00",
             recipient_name="Alice",
-            recipient_phone="012",
+            recipient_phone="0123456789",
             recipient_address="Addr 1",
             weight=Decimal("1.00"),
             seller=self.seller1,
         )
         self.p2 = Parcel.objects.create(
-            tracking_number="TRK-SELLER2B",
+            tracking_number="TRK-5E11E02B00",
             recipient_name="Bob",
-            recipient_phone="013",
+            recipient_phone="0133456789",
             recipient_address="Addr 2",
             weight=Decimal("2.00"),
             seller=self.seller2,
@@ -128,29 +128,31 @@ class SellerMyParcelsTests(TestCase):
     def test_seller_sees_only_own_parcels(self):
         self.client.force_login(self.seller1)
         response = self.client.get(reverse("my_parcels"))
-        self.assertContains(response, "TRK-SELLER1A")
-        self.assertNotContains(response, "TRK-SELLER2B")
+        self.assertContains(response, "TRK-5E11E01A00")
+        self.assertNotContains(response, "TRK-5E11E02B00")
 
     def test_search_filters_within_own_parcels(self):
         self.client.force_login(self.seller1)
         response = self.client.get(reverse("my_parcels"), {"search": "Alice"})
-        self.assertContains(response, "TRK-SELLER1A")
+        self.assertContains(response, "TRK-5E11E01A00")
 
     def test_search_cannot_find_other_sellers_parcels(self):
         self.client.force_login(self.seller1)
         response = self.client.get(reverse("my_parcels"), {"search": "Bob"})
-        self.assertNotContains(response, "TRK-SELLER2B")
+        self.assertNotContains(response, "TRK-5E11E02B00")
 
 
 class PublicTrackingTests(TestCase):
     """Module 2 — Public tracking never exposes PII."""
 
     def setUp(self):
+        from django.core.cache import cache
+        cache.clear()  # reset the per-IP tracking rate limit between tests
         self.seller = User.objects.create_user(
             username="seller1", password="StrongPass!456", role=User.Role.SELLER
         )
         self.parcel = Parcel.objects.create(
-            tracking_number="TRK-PUB12345",
+            tracking_number="TRK-AB12CD34EF",
             recipient_name="Sensitive Name",
             recipient_phone="0199999999",
             recipient_address="Secret Address 123",
@@ -167,14 +169,14 @@ class PublicTrackingTests(TestCase):
 
     def test_public_track_result_shows_status(self):
         response = self.client.get(
-            reverse("public_track_result", args=["TRK-PUB12345"])
+            reverse("public_track_result", args=["TRK-AB12CD34EF"])
         )
         self.assertContains(response, "Registered")
-        self.assertContains(response, "TRK-PUB12345")
+        self.assertContains(response, "TRK-AB12CD34EF")
 
     def test_public_track_hides_pii(self):
         response = self.client.get(
-            reverse("public_track_result", args=["TRK-PUB12345"])
+            reverse("public_track_result", args=["TRK-AB12CD34EF"])
         )
         content = response.content.decode()
         self.assertNotIn("Sensitive Name", content)
@@ -185,9 +187,9 @@ class PublicTrackingTests(TestCase):
 
     def test_nonexistent_tracking_number_shows_error(self):
         response = self.client.get(
-            reverse("public_track_result", args=["TRK-NONEXIST"])
+            reverse("public_track_result", args=["TRK-FFFFFFFFFF"])
         )
-        self.assertContains(response, "Tracking number not found")
+        self.assertContains(response, "Tracking number not found", status_code=404)
 
 
 class AdminDashboardTests(TestCase):
@@ -204,9 +206,9 @@ class AdminDashboardTests(TestCase):
             username="seller1", password="StrongPass!456", role=User.Role.SELLER
         )
         self.parcel = Parcel.objects.create(
-            tracking_number="TRK-ADMIN0001",
+            tracking_number="TRK-AD00000001",
             recipient_name="Customer",
-            recipient_phone="012",
+            recipient_phone="0123456789",
             recipient_address="Addr",
             weight=Decimal("1.00"),
             seller=self.seller,
@@ -216,7 +218,7 @@ class AdminDashboardTests(TestCase):
         self.client.force_login(self.admin)
         response = self.client.get(reverse("admin_dashboard"))
         self.assertEqual(response.status_code, 200)
-        self.assertContains(response, "TRK-ADMIN0001")
+        self.assertContains(response, "TRK-AD00000001")
 
     def test_seller_cannot_access_admin_dashboard(self):
         self.client.force_login(self.seller)
@@ -280,9 +282,9 @@ class RiderDashboardTests(TestCase):
             username="admin1", password="StrongPass!456", role=User.Role.ADMIN
         )
         self.parcel = Parcel.objects.create(
-            tracking_number="TRK-RIDER0001",
+            tracking_number="TRK-0000000001",
             recipient_name="Customer",
-            recipient_phone="012",
+            recipient_phone="0123456789",
             recipient_address="Addr",
             weight=Decimal("1.00"),
             seller=self.seller,
@@ -293,7 +295,7 @@ class RiderDashboardTests(TestCase):
     def test_rider_sees_only_own_parcels(self):
         self.client.force_login(self.rider2)
         response = self.client.get(reverse("rider_dashboard"))
-        self.assertNotContains(response, "TRK-RIDER0001")
+        self.assertNotContains(response, "TRK-0000000001")
 
     def test_rider_can_start_delivery(self):
         self.client.force_login(self.rider1)
@@ -351,9 +353,9 @@ class ProofOfDeliveryTests(TestCase):
             username="seller2", password="StrongPass!456", role=User.Role.SELLER
         )
         self.parcel = Parcel.objects.create(
-            tracking_number="TRK-PROOF0001",
+            tracking_number="TRK-00000F0001",
             recipient_name="Customer",
-            recipient_phone="012",
+            recipient_phone="0123456789",
             recipient_address="Addr",
             weight=Decimal("1.00"),
             seller=self.seller,
@@ -550,9 +552,9 @@ class SecurityLoggingTests(TestCase):
             username="seller_log", password="StrongPass!456", role=User.Role.SELLER
         )
         parcel = Parcel.objects.create(
-            tracking_number="TRK-LOG00001",
+            tracking_number="TRK-0000010001",
             recipient_name="Person",
-            recipient_phone="012",
+            recipient_phone="0123456789",
             recipient_address="Addr",
             weight=Decimal("1.00"),
             seller=seller,

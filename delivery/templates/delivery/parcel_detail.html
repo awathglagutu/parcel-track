@@ -1,0 +1,64 @@
+{% extends "base.html" %}
+{% block title %}{{ parcel.tracking_number }}{% endblock %}
+{% block content %}
+{% if request.user.role == 'seller' %}<a class="back" href="{% url 'my_parcels' %}">Back to my parcels</a>
+{% elif request.user.role == 'rider' %}<a class="back" href="{% url 'rider_dashboard' %}">Back to my deliveries</a>
+{% else %}<a class="back" href="{% url 'admin_dashboard' %}">Back to parcel dashboard</a>{% endif %}
+
+<div class="page-head">
+    <div>
+        <h1 class="trk">{{ parcel.tracking_number }}</h1>
+        <p class="muted">Registered {{ parcel.created_at|date:"j M Y, g:i A" }}</p>
+    </div>
+    <span class="pill pill-{{ parcel.status|slugify }}" style="font-size:.95rem">{{ parcel.status }}</span>
+</div>
+
+<div class="grid-2">
+    <div class="stack">
+        <section class="panel">
+            <h2>Recipient</h2>
+            <dl class="kv">
+                <dt>Name</dt><dd>{{ parcel.recipient_name }}</dd>
+                <dt>Phone</dt><dd>{% if request.user.role == 'rider' %}<a href="tel:{{ parcel.recipient_phone }}">{{ parcel.recipient_phone }}</a>{% else %}{{ parcel.recipient_phone }}{% endif %}</dd>
+                <dt>Address</dt><dd style="white-space:pre-line">{{ parcel.recipient_address }}</dd>
+                <dt>Weight</dt><dd>{{ parcel.weight }} kg</dd>
+            </dl>
+        </section>
+        <section class="panel">
+            <h2>Delivery</h2>
+            <dl class="kv">
+                {% if request.user.role != 'seller' %}<dt>Seller</dt><dd>{{ parcel.seller.username }}</dd>{% endif %}
+                <dt>Rider</dt><dd>{{ parcel.assigned_rider.username|default:"Not assigned yet" }}</dd>
+                <dt>Proof photo</dt><dd>{% if has_proof %}<a href="{% url 'serve_proof' parcel.pk %}" target="_blank" rel="noopener">View proof of delivery</a>{% else %}<span class="muted">None yet</span>{% endif %}</dd>
+            </dl>
+            {% if riders is not None and can_assign %}
+            <form method="post" action="{% url 'assign_rider' parcel.pk %}" class="filters" style="margin-top:18px">
+                {% csrf_token %}
+                <input type="hidden" name="next" value="detail">
+                <label for="assign-rider" class="sr-only">Rider</label>
+                <select id="assign-rider" name="rider" required>
+                    <option value="">Select a rider</option>
+                    {% for rider in riders %}<option value="{{ rider.pk }}" {% if rider.pk == parcel.assigned_rider_id %}selected{% endif %}>{{ rider.username }}</option>{% endfor %}
+                </select>
+                <button type="submit" class="btn btn-sm">{% if parcel.assigned_rider %}Reassign rider{% else %}Assign rider{% endif %}</button>
+            </form>
+            {% endif %}
+        </section>
+    </div>
+
+    <section class="panel">
+        <h2>Status history</h2>
+        <ol class="route" reversed>
+            {% for h in history reversed %}
+            <li class="st-{{ h.status|slugify }}{% if forloop.first %} is-latest{% endif %}">
+                <span class="dot" aria-hidden="true"></span>
+                <div class="what">{{ h.status }}</div>
+                <div class="when">{{ h.updated_at|date:"j M Y, g:i A" }}{% if request.user.role == 'admin' %} · by {{ h.updated_by.username }}{% endif %}</div>
+            </li>
+            {% empty %}
+            <li><span class="dot"></span><div class="when">No history recorded.</div></li>
+            {% endfor %}
+        </ol>
+    </section>
+</div>
+{% endblock %}

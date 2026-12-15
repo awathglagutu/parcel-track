@@ -1,7 +1,13 @@
 {% extends "base.html" %}
-{% block title %}403 Forbidden — ParcelTrack Lite{% endblock %}
+{% block title %}You can't open this page{% endblock %}
 {% block content %}
-<h1>403 — Access Denied</h1>
-<p>{{ message|default:"You do not have permission to access this page." }}</p>
-<p><a href="{% url 'login' %}">Return to Login</a></p>
+<div class="narrow error-page">
+    <div class="code">403</div>
+    <h1>You can't open this page</h1>
+    <p class="lede">{{ message }}</p>
+    <div class="actions">
+        {% if request.user.is_authenticated %}<a class="btn" href="{% url 'root' %}">Go to my home page</a>{% else %}<a class="btn" href="{% url 'login' %}">Log in</a>{% endif %}
+        <a class="btn btn-ghost" href="{% url 'public_track' %}">Track a parcel</a>
+    </div>
+</div>
 {% endblock %}

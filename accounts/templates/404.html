@@ -1,7 +1,13 @@
 {% extends "base.html" %}
-{% block title %}404 Not Found{% endblock %}
+{% block title %}Page not found{% endblock %}
 {% block content %}
-<h1>404 — Page Not Found</h1>
-<p>{{ message|default:"The requested resource could not be found." }}</p>
-<p><a href="{% url 'login' %}">Return to Login</a></p>
+<div class="narrow error-page">
+    <div class="code">404</div>
+    <h1>Page not found</h1>
+    <p class="lede">{{ message }}</p>
+    <div class="actions">
+        {% if request.user.is_authenticated %}<a class="btn" href="{% url 'root' %}">Go to my home page</a>{% else %}<a class="btn" href="{% url 'login' %}">Log in</a>{% endif %}
+        <a class="btn btn-ghost" href="{% url 'public_track' %}">Track a parcel</a>
+    </div>
+</div>
 {% endblock %}

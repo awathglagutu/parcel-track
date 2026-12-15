@@ -23,3 +23,15 @@ def out(sender, request, user, **kw):
 @receiver(user_locked_out)
 def locked_out(sender, request=None, username=None, ip_address=None, **kw):
     log.warning("LOCKOUT user=%s ip=%s", username, ip_address or ip(request))
+
+
+# A superuser created with `createsuperuser` must be treated as an Admin in the app;
+# otherwise the role defaults to "seller" and the admin lands on the seller pages.
+from django.db.models.signals import pre_save  # noqa: E402
+from .models import User  # noqa: E402
+
+
+@receiver(pre_save, sender=User)
+def superuser_is_admin(sender, instance, **kw):
+    if instance.is_superuser and instance.role != User.Role.ADMIN:
+        instance.role = User.Role.ADMIN

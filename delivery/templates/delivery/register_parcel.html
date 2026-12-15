@@ -1,17 +1,26 @@
 {% extends "base.html" %}
-{% block title %}Register Parcel — ParcelTrack Lite{% endblock %}
+{% block title %}Register a parcel{% endblock %}
 {% block content %}
-<h1>Register a New Parcel</h1>
-<form method="post">
-    {% csrf_token %}
-    {% for field in form %}
-    <div class="form-group">
-        <label for="{{ field.id_for_label }}">{{ field.label }}</label>
-        {{ field }}
-        {{ field.errors }}
+<a class="back" href="{% url 'my_parcels' %}">Back to my parcels</a>
+<div class="grid-2">
+    <div class="panel">
+        <h1>Register a parcel</h1>
+        <p class="muted">You'll get a tracking number to give your customer once the parcel is saved.</p>
+        <form method="post" novalidate>
+            {% csrf_token %}
+            {% include "partials/form_body.html" %}
+            <button type="submit" class="btn">Register parcel</button>
+        </form>
     </div>
-    {% endfor %}
-    <button type="submit" class="btn btn-primary">Register Parcel</button>
-</form>
-<p style="margin-top:12px;"><a href="{% url 'my_parcels' %}">← Back to My Parcels</a></p>
+    <aside class="panel">
+        <h3>What happens next</h3>
+        <ol class="route">
+            <li class="is-latest"><span class="dot"></span><div class="what">Registered</div><div class="when">You save the parcel and get a tracking number</div></li>
+            <li><span class="dot"></span><div class="what">Assigned</div><div class="when">An admin assigns a rider</div></li>
+            <li><span class="dot"></span><div class="what">Out for delivery</div><div class="when">The rider picks up the parcel</div></li>
+            <li><span class="dot"></span><div class="what">Delivered or failed</div><div class="when">The rider records the outcome with a photo</div></li>
+        </ol>
+        <p class="small muted" style="margin:18px 0 0">Recipient details are used only to deliver this parcel and are anonymised 12 months after delivery.</p>
+    </aside>
+</div>
 {% endblock %}

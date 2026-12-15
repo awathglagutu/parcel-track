@@ -5,9 +5,13 @@ from django.conf import settings
 from django.db import models
 from django.core.files.storage import FileSystemStorage
 
-private_proof_storage = FileSystemStorage(
-    location=settings.BASE_DIR / "private_uploads"
-)
+_private_storage = FileSystemStorage(location=settings.BASE_DIR / "private_uploads")
+
+
+def private_proof_storage():
+    """Callable storage: keeps the machine-specific absolute path out of migrations.
+    Files live in private_uploads/, outside any web-served folder."""
+    return _private_storage
 
 
 class Parcel(models.Model):
