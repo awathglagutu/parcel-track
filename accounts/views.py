@@ -37,6 +37,8 @@ def register(request):
 
 
 def login_view(request):
+    if request.user.is_authenticated:
+        return redirect(ROLE_HOME.get(request.user.role, "root"))
     form = AuthenticationForm(request, data=request.POST or None)
     if request.method == "POST" and form.is_valid():
         user = form.get_user()
@@ -64,7 +66,8 @@ def rider_home(request):
 @role_required("admin")
 def admin_home(request):
     riders = User.objects.filter(role=User.Role.RIDER).order_by("username")
-    return render(request, "accounts/home.html", {"role": "Admin", "riders": riders})
+    sellers = User.objects.filter(role=User.Role.SELLER).order_by("username")
+    return render(request, "accounts/home.html", {"role": "Admin", "riders": riders, "sellers": sellers})
 
 
 @role_required("admin")
@@ -99,12 +102,15 @@ def change_password(request):
 @role_required("admin")
 @require_POST
 def toggle_rider_active(request, rider_id):
-    rider = get_object_or_404(User, id=rider_id, role=User.Role.RIDER)
-    rider.is_active = not rider.is_active
-    rider.save()
-    status_str = "active" if rider.is_active else "disabled"
-    log.info("RIDER_STATUS_CHANGE admin=%s rider=%s status=%s ip=%s", request.user.username, rider.username, status_str, ip(request))
-    messages.success(request, f"Rider '{rider.username}' is now {status_str}.")
+    """Enable/disable a Rider or Seller account (P1: disable riders who leave; P5: lock compromised accounts).
+    Admin accounts cannot be toggled here, so an admin cannot lock themselves or another admin out."""
+    account = get_object_or_404(User, id=rider_id, role__in=[User.Role.RIDER, User.Role.SELLER])
+    account.is_active = not account.is_active
+    account.save(update_fields=["is_active"])
+    status_str = "active" if account.is_active else "disabled"
+    log.info("ACCOUNT_STATUS_CHANGE admin=%s user=%s role=%s status=%s ip=%s",
+             request.user.username, account.username, account.role, status_str, ip(request))
+    messages.success(request, f"{account.get_role_display()} '{account.username}' is now {status_str}.")
     return redirect("admin_home")
 
 

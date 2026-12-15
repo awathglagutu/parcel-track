@@ -1,11 +1,16 @@
 {% extends "base.html" %}
-{% block title %}Create Rider — ParcelTrack Lite{% endblock %}
+{% block title %}New rider account{% endblock %}
 {% block content %}
-<h1>Create Rider Account</h1>
-<form method="post">
-    {% csrf_token %}
-    {{ form.as_p }}
-    <button type="submit" class="btn btn-primary">Create Rider</button>
-</form>
-<p style="margin-top:12px;"><a href="{% url 'admin_home' %}">← Back to Admin Home</a></p>
+<div class="narrow">
+    <a class="back" href="{% url 'admin_home' %}">Back to accounts</a>
+    <div class="panel">
+        <h1>New rider account</h1>
+        <p class="muted">Give the username and password to the rider in person. Ask them to change the password after their first login.</p>
+        <form method="post" novalidate>
+            {% csrf_token %}
+            {% include "partials/form_body.html" %}
+            <button type="submit" class="btn btn-block">Create rider account</button>
+        </form>
+    </div>
+</div>
 {% endblock %}

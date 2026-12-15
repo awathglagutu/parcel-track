@@ -22,12 +22,26 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 # See https://docs.djangoproject.com/en/6.1/howto/deployment/checklist/
 
 # SECURITY WARNING: keep the secret key used in production secret!
-SECRET_KEY = os.environ["DJANGO_SECRET_KEY"]
+# Load KEY=value pairs from a local .env file (created by the launcher, ignored by Git)
+# without overriding variables already set in the environment.
+_env_file = BASE_DIR / ".env"
+if _env_file.exists():
+    for _line in _env_file.read_text(encoding="utf-8").splitlines():
+        _line = _line.strip()
+        if _line and not _line.startswith("#") and "=" in _line:
+            _key, _value = _line.split("=", 1)
+            os.environ.setdefault(_key.strip(), _value.strip())
+
+# P4: the key is never written in source code; it must come from the environment or .env.
+SECRET_KEY = os.environ.get("DJANGO_SECRET_KEY")
+if not SECRET_KEY:
+    raise RuntimeError("Set the DJANGO_SECRET_KEY environment variable before starting ParcelTrack.")
 
 # SECURITY WARNING: don't run with debug turned on in production!
-DEBUG = True
+# Off by default so users never see stack traces (Item 2c). Set DJANGO_DEBUG=true only while developing.
+DEBUG = os.environ.get("DJANGO_DEBUG", "").lower() in {"1", "true", "yes"}
 
-ALLOWED_HOSTS = []
+ALLOWED_HOSTS = [h.strip() for h in os.environ.get("DJANGO_ALLOWED_HOSTS", "localhost,127.0.0.1").split(",") if h.strip()]
 
 
 # Application definition
@@ -54,6 +68,21 @@ PASSWORD_HASHERS = [
 SESSION_COOKIE_HTTPONLY = True
 SESSION_COOKIE_SAMESITE = "Lax"
 SESSION_COOKIE_SECURE = os.environ.get("DJANGO_HTTPS", "").lower() in {"1", "true", "yes"}
+CSRF_COOKIE_SECURE = SESSION_COOKIE_SECURE
+CSRF_COOKIE_HTTPONLY = True
+SESSION_COOKIE_AGE = 60 * 60 * 8          # one working shift
+SESSION_EXPIRE_AT_BROWSER_CLOSE = True
+
+# Browser hardening headers
+X_FRAME_OPTIONS = "DENY"
+SECURE_CONTENT_TYPE_NOSNIFF = True
+SECURE_REFERRER_POLICY = "same-origin"
+SECURE_CROSS_ORIGIN_OPENER_POLICY = "same-origin"
+
+# Upload limits (proof-of-delivery photo is max 5 MB; request body capped a little above that)
+FILE_UPLOAD_MAX_MEMORY_SIZE = 5 * 1024 * 1024
+DATA_UPLOAD_MAX_MEMORY_SIZE = 6 * 1024 * 1024
+DATA_UPLOAD_MAX_NUMBER_FIELDS = 200
 
 MIDDLEWARE = [
     'django.middleware.security.SecurityMiddleware',
@@ -72,6 +101,20 @@ AUTHENTICATION_BACKENDS = [
 ]
 AXES_FAILURE_LIMIT = 5
 AXES_COOLOFF_TIME = timedelta(minutes=15)
+AXES_LOCKOUT_PARAMETERS = [["username", "ip_address"]]
+AXES_RESET_ON_SUCCESS = True
+AXES_LOCKOUT_TEMPLATE = "accounts/lockout.html"
+
+# Public tracking: max lookups per IP address per window (anti-enumeration, Module 2)
+TRACK_RATE_LIMIT = int(os.environ.get("TRACK_RATE_LIMIT", "10"))
+TRACK_RATE_WINDOW_SECONDS = 60
+
+CACHES = {
+    "default": {
+        "BACKEND": "django.core.cache.backends.locmem.LocMemCache",
+        "LOCATION": "parceltrack",
+    }
+}
 
 ROOT_URLCONF = 'parceltrack.urls'
 
@@ -126,7 +169,7 @@ AUTH_PASSWORD_VALIDATORS = [
 
 LANGUAGE_CODE = 'en-us'
 
-TIME_ZONE = 'UTC'
+TIME_ZONE = 'Asia/Kuala_Lumpur'
 
 USE_I18N = True
 
@@ -139,6 +182,9 @@ USE_TZ = True
 STATIC_URL = 'static/'
 
 LOGIN_URL = "login"
+
+# Personal data retention (P3): recipient details are anonymised this many days after delivery.
+PERSONAL_DATA_RETENTION_DAYS = 365
 
 
 # Email
@@ -159,11 +205,23 @@ LOGGING = {
             "filename": BASE_DIR / "security.log",
             "encoding": "utf-8",
         },
+        "error_file": {
+            "class": "logging.FileHandler",
+            "filename": BASE_DIR / "error.log",
+            "encoding": "utf-8",
+            "level": "ERROR",
+        },
     },
     "loggers": {
         "security": {
             "handlers": ["security_file"],
             "level": "INFO",
+            "propagate": False,
+        },
+        # Technical details (stack traces) go to error.log only, never to the browser.
+        "django.request": {
+            "handlers": ["error_file"],
+            "level": "ERROR",
             "propagate": False,
         },
     },

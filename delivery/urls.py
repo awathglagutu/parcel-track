@@ -6,6 +6,9 @@ urlpatterns = [
     path("seller/parcels/register/", views.register_parcel, name="register_parcel"),
     path("seller/parcels/", views.my_parcels, name="my_parcels"),
 
+    # Parcel detail (seller own / rider assigned / admin all)
+    path("parcels/<int:parcel_id>/", views.parcel_detail, name="parcel_detail"),
+
     # Public tracking (no login required)
     path("track/", views.public_track, name="public_track"),
     path("track/<str:tracking_number>/", views.public_track_result, name="public_track_result"),

@@ -1,0 +1,10 @@
+{% extends "base.html" %}
+{% block title %}Login locked{% endblock %}
+{% block content %}
+<div class="narrow error-page">
+    <div class="code">429</div>
+    <h1>Too many failed logins</h1>
+    <p class="lede">This account is locked for 15 minutes after 5 wrong passwords. Try again later, or ask an admin if you think someone else is trying to use your account.</p>
+    <a class="btn btn-ghost" href="{% url 'public_track' %}">Track a parcel instead</a>
+</div>
+{% endblock %}

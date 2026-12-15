@@ -1,63 +1,78 @@
 {% extends "base.html" %}
-{% block title %}Rider Dashboard — ParcelTrack Lite{% endblock %}
+{% block title %}My deliveries{% endblock %}
 {% block content %}
-<h1>My Deliveries</h1>
-
-<div class="card-row">
-    <div class="card"><div class="count">{{ assigned_count }}</div><div class="label">Assigned</div></div>
-    <div class="card"><div class="count">{{ out_count }}</div><div class="label">Out for Delivery</div></div>
-    <div class="card"><div class="count">{{ delivered_count }}</div><div class="label">Delivered</div></div>
-    <div class="card"><div class="count">{{ failed_count }}</div><div class="label">Failed</div></div>
+<div class="page-head">
+    <div>
+        <h1>My deliveries</h1>
+        <p class="muted">Only parcels assigned to you are shown.</p>
+    </div>
 </div>
 
-<table>
-    <thead>
-        <tr>
-            <th>Tracking Number</th>
-            <th>Recipient</th>
-            <th>Address</th>
-            <th>Status</th>
-            <th>Action</th>
-        </tr>
-    </thead>
-    <tbody>
-        {% for parcel in parcels %}
-        <tr>
-            <td>{{ parcel.tracking_number }}</td>
-            <td>{{ parcel.recipient_name }}</td>
-            <td>{{ parcel.recipient_address }}</td>
-            <td>{{ parcel.status }}</td>
-            <td>
-                {% if parcel.status == "Assigned" %}
-                <form method="post" action="{% url 'update_delivery_status' parcel.pk %}" style="display:inline;">
-                    {% csrf_token %}
-                    <input type="hidden" name="status" value="Out for Delivery">
-                    <button type="submit" class="btn btn-primary btn-sm">Start Delivery</button>
-                </form>
+<div class="counters four" aria-label="My parcels by status">
+    <div class="counter assigned"><span class="n">{{ assigned_count }}</span><span class="l">To pick up</span></div>
+    <div class="counter out-for-delivery"><span class="n">{{ out_count }}</span><span class="l">Out for delivery</span></div>
+    <div class="counter delivered"><span class="n">{{ delivered_count }}</span><span class="l">Delivered</span></div>
+    <div class="counter failed"><span class="n">{{ failed_count }}</span><span class="l">Failed</span></div>
+</div>
 
-                {% elif parcel.status == "Out for Delivery" %}
-                <form method="post" action="{% url 'upload_delivery_proof' parcel.pk %}" enctype="multipart/form-data" style="display:inline-flex;gap:4px;align-items:center;">
-                    {% csrf_token %}
-                    <input type="file" name="photo" accept=".jpg,.jpeg,.png" required style="max-width:180px;">
-                    <button type="submit" class="btn btn-success btn-sm">Upload Proof &amp; Deliver</button>
-                </form>
-                <form method="post" action="{% url 'update_delivery_status' parcel.pk %}" style="display:inline;margin-left:6px;">
-                    {% csrf_token %}
-                    <input type="hidden" name="status" value="Failed">
-                    <button type="submit" class="btn btn-danger btn-sm">Mark Failed</button>
-                </form>
+<h2>To do</h2>
+<div class="jobs">
+{% for parcel in active_parcels %}
+    <article class="job">
+        <div class="job-top">
+            <a class="row-link trk" href="{% url 'parcel_detail' parcel.pk %}">{{ parcel.tracking_number }}</a>
+            <span class="pill pill-{{ parcel.status|slugify }}">{{ parcel.status }}</span>
+        </div>
+        <div class="job-body">
+            <p class="job-name">{{ parcel.recipient_name }}</p>
+            <p class="job-addr">{{ parcel.recipient_address }}</p>
+            <a href="tel:{{ parcel.recipient_phone }}" class="small">Call {{ parcel.recipient_phone }}</a>
+            <span class="small muted"> · {{ parcel.weight }} kg</span>
+        </div>
+        <div class="job-actions">
+            {% if parcel.status == "Assigned" %}
+            <form method="post" action="{% url 'update_delivery_status' parcel.pk %}">
+                {% csrf_token %}
+                <input type="hidden" name="status" value="Out for Delivery">
+                <button type="submit" class="btn btn-block">I've picked it up, start delivery</button>
+            </form>
+            {% elif parcel.status == "Out for Delivery" %}
+            <form method="post" action="{% url 'upload_delivery_proof' parcel.pk %}" enctype="multipart/form-data" class="upload-row">
+                {% csrf_token %}
+                <label for="photo-{{ parcel.pk }}">Proof-of-delivery photo (JPG or PNG, max 5 MB)</label>
+                <input type="file" id="photo-{{ parcel.pk }}" name="photo" accept="image/jpeg,image/png" capture="environment" required>
+                <button type="submit" class="btn btn-go btn-block">Mark delivered</button>
+            </form>
+            <form method="post" action="{% url 'update_delivery_status' parcel.pk %}">
+                {% csrf_token %}
+                <input type="hidden" name="status" value="Failed">
+                <button type="submit" class="btn btn-stop btn-block">Couldn't deliver, mark failed</button>
+            </form>
+            {% endif %}
+        </div>
+    </article>
+{% empty %}
+    <div class="panel"><p style="margin:0">Nothing to deliver right now. New parcels appear here when an admin assigns them to you.</p></div>
+{% endfor %}
+</div>
 
-                {% elif parcel.status == "Delivered" %}
-                <span style="color:green;">✓ Delivered</span>
-
-                {% elif parcel.status == "Failed" %}
-                <span style="color:red;">✗ Failed</span>
-                {% endif %}
-            </td>
-        </tr>
-        {% empty %}
-        <tr><td colspan="5">No deliveries assigned yet.</td></tr>
+{% if done_parcels %}
+<h2 style="margin-top:32px">Completed</h2>
+<section class="panel panel-flush">
+    <div class="table-wrap">
+    <table class="stack-sm">
+        <thead><tr><th>Tracking number</th><th>Recipient</th><th>Outcome</th></tr></thead>
+        <tbody>
+        {% for parcel in done_parcels %}
+            <tr>
+                <td data-label="Tracking number"><a class="row-link trk" href="{% url 'parcel_detail' parcel.pk %}">{{ parcel.tracking_number }}</a></td>
+                <td data-label="Recipient">{{ parcel.recipient_name }}</td>
+                <td data-label="Outcome"><span class="pill pill-{{ parcel.status|slugify }}">{{ parcel.status }}</span></td>
+            </tr>
         {% endfor %}
-    </tbody>
-</table>
+        </tbody>
+    </table>
+    </div>
+</section>
+{% endif %}
 {% endblock %}

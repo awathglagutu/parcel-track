@@ -1,54 +1,48 @@
 {% extends "base.html" %}
-{% block title %}{{ role }} Home — ParcelTrack Lite{% endblock %}
+{% block title %}{{ role }} home{% endblock %}
 {% block content %}
-<h1>{{ role }} Home</h1>
-<p>Logged in as: <strong>{{ request.user.username }}</strong> (Role: {{ role }})</p>
+<div class="page-head">
+    <div>
+        <h1>{% if role == "Admin" %}Accounts{% else %}Hello, {{ request.user.username }}{% endif %}</h1>
+        <p class="muted">Signed in as {{ role|lower }}.</p>
+    </div>
+</div>
 
 {% if role == "Seller" %}
-<h2>Quick Actions</h2>
-<p><a href="{% url 'register_parcel' %}" class="btn btn-primary">Register New Parcel</a></p>
-<p><a href="{% url 'my_parcels' %}" class="btn btn-success">View My Parcels</a></p>
+<div class="tiles">
+    <a class="tile" href="{% url 'register_parcel' %}"><strong>Register a parcel</strong><span>Get a tracking number to give your customer</span></a>
+    <a class="tile" href="{% url 'my_parcels' %}"><strong>My parcels</strong><span>Search and follow parcels you've sent</span></a>
+    <a class="tile" href="{% url 'public_track' %}"><strong>Public tracking page</strong><span>What your customers see</span></a>
+</div>
 {% endif %}
 
 {% if role == "Rider" %}
-<h2>Quick Actions</h2>
-<p><a href="{% url 'rider_dashboard' %}" class="btn btn-primary">My Deliveries Dashboard</a></p>
+<div class="tiles">
+    <a class="tile" href="{% url 'rider_dashboard' %}"><strong>My deliveries</strong><span>Parcels assigned to you, with addresses</span></a>
+</div>
 {% endif %}
 
 {% if role == "Admin" %}
-<h2>Quick Actions</h2>
-<p><a href="{% url 'admin_dashboard' %}" class="btn btn-primary">Parcel Dashboard</a></p>
-<p><a href="{% url 'create_rider' %}" class="btn btn-success">Create Rider Account</a></p>
+<div class="tiles">
+    <a class="tile" href="{% url 'admin_dashboard' %}"><strong>Parcel dashboard</strong><span>Counts by status and rider assignment</span></a>
+    <a class="tile" href="{% url 'create_rider' %}"><strong>New rider account</strong><span>Riders cannot sign themselves up</span></a>
+</div>
 
-{% if riders %}
-<h2>Rider Accounts Management</h2>
-<table>
-    <thead>
-        <tr>
-            <th>Username</th>
-            <th>Email</th>
-            <th>Status</th>
-            <th>Action</th>
-        </tr>
-    </thead>
-    <tbody>
-        {% for rider in riders %}
-        <tr>
-            <td>{{ rider.username }}</td>
-            <td>{{ rider.email|default:"-" }}</td>
-            <td>{% if rider.is_active %}<span class="badge-active">Active</span>{% else %}<span class="badge-disabled">Disabled</span>{% endif %}</td>
-            <td>
-                <form method="post" action="{% url 'toggle_rider_active' rider.id %}" style="display:inline;">
-                    {% csrf_token %}
-                    <button type="submit" class="btn btn-sm {% if rider.is_active %}btn-danger{% else %}btn-success{% endif %}">
-                        {% if rider.is_active %}Disable Account{% else %}Enable Account{% endif %}
-                    </button>
-                </form>
-            </td>
-        </tr>
-        {% endfor %}
-    </tbody>
-</table>
-{% endif %}
+<div class="stack">
+<section class="panel panel-flush">
+    <div class="panel-head">
+        <h2>Riders</h2>
+        <a class="btn btn-sm" href="{% url 'create_rider' %}">New rider</a>
+    </div>
+    <p class="small muted" style="margin:12px 20px 0">Disable a rider's account on the day they leave. Disabled accounts cannot log in.</p>
+    {% include "accounts/_account_table.html" with accounts=riders empty="No rider accounts yet." %}
+</section>
+
+<section class="panel panel-flush">
+    <div class="panel-head"><h2>Sellers</h2></div>
+    <p class="small muted" style="margin:12px 20px 0">Lock a seller's account straight away if it may be compromised.</p>
+    {% include "accounts/_account_table.html" with accounts=sellers empty="No sellers have signed up yet." %}
+</section>
+</div>
 {% endif %}
 {% endblock %}

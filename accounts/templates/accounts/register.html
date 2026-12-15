@@ -1,11 +1,17 @@
 {% extends "base.html" %}
-{% block title %}Seller Registration — ParcelTrack Lite{% endblock %}
+{% block title %}Seller sign-up{% endblock %}
 {% block content %}
-<h1>Seller Registration</h1>
-<form method="post">
-    {% csrf_token %}
-    {{ form.as_p }}
-    <button type="submit" class="btn btn-primary">Register</button>
-</form>
-<p style="margin-top:12px;"><a href="{% url 'login' %}">Already have an account? Log in</a></p>
+<div class="narrow">
+    <a class="back" href="{% url 'login' %}">Back to log in</a>
+    <div class="panel">
+        <h1>Create a seller account</h1>
+        <p class="muted">For Shopee and Lazada sellers sending parcels with KirimCepat. Rider accounts are created by an admin.</p>
+        <form method="post" novalidate>
+            {% csrf_token %}
+            {% include "partials/form_body.html" %}
+            <button type="submit" class="btn btn-block">Create account</button>
+        </form>
+        <p class="small muted" style="margin:16px 0 0">Use a password of at least 10 characters that you don't use anywhere else.</p>
+    </div>
+</div>
 {% endblock %}

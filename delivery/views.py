@@ -2,8 +2,11 @@ import logging
 import secrets
 from pathlib import Path
 
+from django.conf import settings
 from django.contrib import messages
+from django.core.cache import cache
 from django.core.exceptions import PermissionDenied
+from django.core.paginator import Paginator
 from django.db import transaction
 from django.db.models import Count, Q
 from django.http import FileResponse, Http404
@@ -20,6 +23,7 @@ from .forms import (
     ParcelSearchForm,
     ProofOfDeliveryForm,
     StatusUpdateForm,
+    TrackingForm,
 )
 from .models import DeliveryHistory, Parcel, ProofOfDelivery
 
@@ -36,6 +40,10 @@ def _generate_tracking_number():
         tracking = f"TRK-{token}"
         if not Parcel.objects.filter(tracking_number=tracking).exists():
             return tracking
+
+
+# Statuses from which an admin may (re)assign a rider
+ASSIGNABLE_STATUSES = ("Registered", "Assigned", "Failed")
 
 
 # ===========================================================================
@@ -74,20 +82,82 @@ def register_parcel(request):
     return render(request, "delivery/register_parcel.html", {"form": form})
 
 
+def _filter_parcels(request, parcels):
+    """Apply the validated search/status filter. Invalid input returns no rows plus an error."""
+    form = ParcelSearchForm(request.GET or None)
+    if form.is_bound and not form.is_valid():
+        return parcels.none(), form
+    if form.is_bound:
+        query = form.cleaned_data.get("search")
+        status = form.cleaned_data.get("status")
+        if query:
+            parcels = parcels.filter(
+                Q(tracking_number__icontains=query) | Q(recipient_name__icontains=query)
+            )
+        if status:
+            parcels = parcels.filter(status=status)
+    return parcels, form
+
+
 @role_required("seller")
 def my_parcels(request):
-    """Seller views and searches their own parcels (IDOR-safe)."""
+    """Seller views and searches their own parcels (IDOR-safe: filtered by owner first)."""
     parcels = Parcel.objects.filter(seller=request.user).order_by("-created_at")
-    search_query = request.GET.get("search", "").strip()
-    if search_query:
-        parcels = parcels.filter(
-            Q(tracking_number__icontains=search_query)
-            | Q(recipient_name__icontains=search_query)
-        )
+    parcels, form = _filter_parcels(request, parcels)
+    page = Paginator(parcels, 20).get_page(request.GET.get("page"))
     return render(
         request,
         "delivery/my_parcels.html",
-        {"parcels": parcels, "search_query": search_query},
+        {
+            "page": page,
+            "parcels": page.object_list,
+            "form": form,
+            "search_query": form.data.get("search", "") if form.is_bound else "",
+            "status_filter": form.data.get("status", "") if form.is_bound else "",
+            "status_choices": Parcel.STATUS_CHOICES,
+        },
+    )
+
+
+# ===========================================================================
+# PARCEL DETAIL (Seller own / Rider assigned / Admin all)
+# ===========================================================================
+
+def _can_view_parcel(user, parcel):
+    if user.role == User.Role.ADMIN:
+        return True
+    if user.role == User.Role.SELLER:
+        return parcel.seller_id == user.id
+    if user.role == User.Role.RIDER:
+        return parcel.assigned_rider_id == user.id
+    return False
+
+
+@role_required("seller", "rider", "admin")
+def parcel_detail(request, parcel_id):
+    """Full parcel details incl. address. Ownership is checked on the server for every ID."""
+    parcel = get_object_or_404(
+        Parcel.objects.select_related("seller", "assigned_rider"), pk=parcel_id
+    )
+    if not _can_view_parcel(request.user, parcel):
+        log.warning(
+            "IDOR_BLOCKED parcel_id=%s user=%s role=%s ip=%s",
+            parcel_id, request.user.username, request.user.role, ip(request),
+        )
+        # Same 404 as a missing parcel, so IDs of other people's parcels are not confirmed.
+        raise Http404
+    history = parcel.history.select_related("updated_by").order_by("updated_at")
+    return render(
+        request,
+        "delivery/parcel_detail.html",
+        {
+            "parcel": parcel,
+            "history": history,
+            "has_proof": ProofOfDelivery.objects.filter(parcel=parcel).exists(),
+            "riders": User.objects.filter(role=User.Role.RIDER, is_active=True).order_by("username")
+            if request.user.role == User.Role.ADMIN else None,
+            "can_assign": parcel.status in ASSIGNABLE_STATUSES,
+        },
     )
 
 
@@ -95,36 +165,77 @@ def my_parcels(request):
 # PUBLIC TRACKING  (No login required)
 # ===========================================================================
 
-def public_track(request):
-    """Public tracking search form (also supports ?tracking_number= fallback)."""
-    tracking_number = request.GET.get("tracking_number", "").strip()
-    if tracking_number:
-        return public_track_result(request, tracking_number)
-    return render(request, "delivery/track.html")
+NOT_FOUND_MSG = "Tracking number not found. Check the number on your receipt and try again."
 
 
-def public_track_result(request, tracking_number):
-    """Public tracking result — shows ONLY status history, never PII."""
-    parcel = Parcel.objects.filter(tracking_number=tracking_number).first()
-    if not parcel:
+def _track_rate_limited(request):
+    """Per-IP counter in the cache; blocks enumeration of tracking numbers."""
+    key = f"track-rate:{ip(request)}"
+    window = settings.TRACK_RATE_WINDOW_SECONDS
+    cache.add(key, 0, window)
+    try:
+        count = cache.incr(key)
+    except ValueError:
+        cache.set(key, 1, window)
+        count = 1
+    return count > settings.TRACK_RATE_LIMIT
+
+
+def _track(request, raw_value):
+    if _track_rate_limited(request):
+        log.warning("TRACK_RATE_LIMIT ip=%s", ip(request))
         return render(
             request,
             "delivery/track.html",
-            {"error": "Tracking number not found."},
+            {"error": "Too many lookups. Wait a minute and try again.", "form": TrackingForm()},
+            status=429,
         )
 
-    history = parcel.history.order_by("updated_at").values_list(
-        "status", "updated_at"
-    )
+    form = TrackingForm({"tracking_number": raw_value})
+    if not form.is_valid():
+        log.info("TRACK_BAD_FORMAT ip=%s", ip(request))
+        return render(request, "delivery/track.html", {"form": form}, status=400)
+
+    tracking_number = form.cleaned_data["tracking_number"]
+    parcel = Parcel.objects.filter(tracking_number=tracking_number).only("id", "tracking_number", "status").first()
+    if not parcel:
+        log.info("TRACK_NOT_FOUND ip=%s", ip(request))
+        return render(request, "delivery/track.html", {"error": NOT_FOUND_MSG, "form": form}, status=404)
+
+    # Only status + timestamp are read; name, phone, address are never loaded here.
+    history = list(parcel.history.order_by("updated_at").values_list("status", "updated_at"))
     return render(
         request,
         "delivery/track.html",
         {
+            "form": form,
             "tracking_number": parcel.tracking_number,
             "current_status": parcel.status,
             "history": history,
+            "steps": _progress_steps(parcel.status),
         },
     )
+
+
+def _progress_steps(current):
+    order = ["Registered", "Assigned", "Out for Delivery", "Delivered"]
+    final = "Failed" if current == "Failed" else "Delivered"
+    labels = order[:3] + [final]
+    reached = labels.index(current) if current in labels else 0
+    return [{"label": l, "done": i <= reached, "current": i == reached} for i, l in enumerate(labels)]
+
+
+def public_track(request):
+    """Public tracking form (no login). Uses ?tracking_number=."""
+    raw = request.GET.get("tracking_number")
+    if raw is not None:
+        return _track(request, raw)
+    return render(request, "delivery/track.html", {"form": TrackingForm()})
+
+
+def public_track_result(request, tracking_number):
+    """Public tracking result by path — shows ONLY status history, never PII."""
+    return _track(request, tracking_number)
 
 
 # ===========================================================================
@@ -133,39 +244,43 @@ def public_track_result(request, tracking_number):
 
 @role_required("admin")
 def admin_dashboard(request):
-    """Admin dashboard with parcel counts and listing."""
-    search_query = request.GET.get("search", "").strip()
-    parcels = Parcel.objects.select_related("seller", "assigned_rider").order_by(
-        "-created_at"
-    )
-    if search_query:
-        parcels = parcels.filter(
-            Q(tracking_number__icontains=search_query)
-            | Q(recipient_name__icontains=search_query)
-        )
+    """Admin dashboard: parcel counts by status plus a searchable, paginated list."""
+    parcels = Parcel.objects.select_related("seller", "assigned_rider").order_by("-created_at")
+    parcels, form = _filter_parcels(request, parcels)
+    page = Paginator(parcels, 25).get_page(request.GET.get("page"))
 
-    # Summary counts
     counts = Parcel.objects.aggregate(
         registered=Count("pk", filter=Q(status="Registered")),
         assigned=Count("pk", filter=Q(status="Assigned")),
         out_for_delivery=Count("pk", filter=Q(status="Out for Delivery")),
         delivered=Count("pk", filter=Q(status="Delivered")),
         failed=Count("pk", filter=Q(status="Failed")),
+        total=Count("pk"),
     )
+    status_cards = [
+        ("Registered", counts["registered"]),
+        ("Assigned", counts["assigned"]),
+        ("Out for Delivery", counts["out_for_delivery"]),
+        ("Delivered", counts["delivered"]),
+        ("Failed", counts["failed"]),
+    ]
 
-    riders = User.objects.filter(role=User.Role.RIDER, is_active=True).order_by(
-        "username"
-    )
+    riders = User.objects.filter(role=User.Role.RIDER, is_active=True).order_by("username")
 
     return render(
         request,
         "delivery/admin_dashboard.html",
         {
-            "parcels": parcels,
+            "page": page,
+            "parcels": page.object_list,
             "counts": counts,
+            "status_cards": status_cards,
             "riders": riders,
-            "search_query": search_query,
-            "assign_form": AssignRiderForm(),
+            "form": form,
+            "search_query": form.data.get("search", "") if form.is_bound else "",
+            "status_filter": form.data.get("status", "") if form.is_bound else "",
+            "assignable": ASSIGNABLE_STATUSES,
+            "status_choices": Parcel.STATUS_CHOICES,
         },
     )
 
@@ -174,8 +289,14 @@ def admin_dashboard(request):
 @require_POST
 def assign_rider(request, parcel_id):
     """Admin assigns a rider to a parcel."""
-    parcel = get_object_or_404(Parcel, pk=parcel_id)
     form = AssignRiderForm(request.POST)
+    next_url = "parcel_detail" if request.POST.get("next") == "detail" else "admin_dashboard"
+    with transaction.atomic():
+        parcel = get_object_or_404(Parcel.objects.select_for_update(), pk=parcel_id)
+        if parcel.status not in ASSIGNABLE_STATUSES:
+            # Server-side rule: delivered / out-for-delivery parcels cannot be reassigned.
+            messages.error(request, f"Parcel {parcel.tracking_number} is {parcel.status} and cannot be reassigned.")
+            return redirect(next_url, parcel_id=parcel.pk) if next_url == "parcel_detail" else redirect(next_url)
     if form.is_valid():
         rider = form.cleaned_data["rider"]
         with transaction.atomic():
@@ -201,6 +322,8 @@ def assign_rider(request, parcel_id):
         )
     else:
         messages.error(request, "Invalid rider selection.")
+    if next_url == "parcel_detail":
+        return redirect("parcel_detail", parcel_id=parcel.pk)
     return redirect("admin_dashboard")
 
 
@@ -214,6 +337,8 @@ def rider_dashboard(request):
     parcels = Parcel.objects.filter(assigned_rider=request.user).order_by("-created_at")
     context = {
         "parcels": parcels,
+        "active_parcels": parcels.filter(status__in=["Assigned", "Out for Delivery"]),
+        "done_parcels": parcels.filter(status__in=["Delivered", "Failed"])[:30],
         "assigned_count": parcels.filter(status="Assigned").count(),
         "out_count": parcels.filter(status="Out for Delivery").count(),
         "delivered_count": parcels.filter(status="Delivered").count(),
@@ -360,7 +485,14 @@ def serve_proof(request, parcel_id):
         raise PermissionDenied
 
     proof = get_object_or_404(ProofOfDelivery, parcel=parcel)
-    file_path = proof.photo.storage.path(proof.photo.name)
     ext = Path(proof.photo.name).suffix.lower()
     content_type = "image/png" if ext == ".png" else "image/jpeg"
-    return FileResponse(open(file_path, "rb"), content_type=content_type)
+    try:
+        handle = proof.photo.storage.open(proof.photo.name, "rb")
+    except (FileNotFoundError, OSError):
+        log.error("PROOF_FILE_MISSING tracking=%s", parcel.tracking_number)
+        raise Http404
+    response = FileResponse(handle, content_type=content_type)
+    response["Cache-Control"] = "private, no-store"
+    response["Content-Disposition"] = "inline"
+    return response

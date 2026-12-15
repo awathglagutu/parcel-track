@@ -1,71 +1,58 @@
 {% extends "base.html" %}
-{% block title %}Admin — Parcel Dashboard{% endblock %}
+{% block title %}Parcel dashboard{% endblock %}
 {% block content %}
-<h1>Parcel Dashboard</h1>
-
-<div class="card-row">
-    <div class="card"><div class="count">{{ counts.registered }}</div><div class="label">Registered</div></div>
-    <div class="card"><div class="count">{{ counts.assigned }}</div><div class="label">Assigned</div></div>
-    <div class="card"><div class="count">{{ counts.out_for_delivery }}</div><div class="label">Out for Delivery</div></div>
-    <div class="card"><div class="count">{{ counts.delivered }}</div><div class="label">Delivered</div></div>
-    <div class="card"><div class="count">{{ counts.failed }}</div><div class="label">Failed</div></div>
+<div class="page-head">
+    <div>
+        <h1>Parcel dashboard</h1>
+        <p class="muted">{{ counts.total }} parcel{{ counts.total|pluralize }} in the system. Select a status to filter the list.</p>
+    </div>
 </div>
 
-<div class="search-box">
-    <form method="get" action="{% url 'admin_dashboard' %}">
-        <input type="text" name="search" placeholder="Search Tracking No. or Recipient Name" value="{{ search_query }}">
-        <button type="submit" class="btn btn-success btn-sm">Search</button>
-        {% if search_query %}
-        <a href="{% url 'admin_dashboard' %}" class="btn btn-sm" style="background:#95a5a6;color:#fff;">Clear</a>
-        {% endif %}
-    </form>
-</div>
+<nav class="counters" aria-label="Parcels by status">
+    {% for label, n in status_cards %}
+    <a class="counter {{ label|slugify }}{% if status_filter == label %} selected{% endif %}" href="?status={{ label|urlencode }}" {% if status_filter == label %}aria-current="true"{% endif %}>
+        <span class="n">{{ n }}</span><span class="l">{{ label }}</span>
+    </a>
+    {% endfor %}
+</nav>
 
-<table>
-    <thead>
-        <tr>
-            <th>Tracking Number</th>
-            <th>Recipient</th>
-            <th>Seller</th>
-            <th>Status</th>
-            <th>Assigned Rider</th>
-            <th>Created</th>
-            <th>Action</th>
-        </tr>
-    </thead>
-    <tbody>
+<section class="panel panel-flush">
+    <div class="panel-head">{% include "partials/filters.html" %}</div>
+    {% if not riders %}<div class="alert alert-info" style="margin:16px 20px 0">There are no active riders. <a href="{% url 'create_rider' %}">Create a rider account</a> before assigning parcels.</div>{% endif %}
+    <div class="table-wrap">
+    <table class="stack-sm">
+        <thead><tr><th>Tracking number</th><th>Recipient</th><th>Seller</th><th>Status</th><th>Rider</th><th>Registered</th><th>Assign rider</th></tr></thead>
+        <tbody>
         {% for parcel in parcels %}
-        <tr>
-            <td>{{ parcel.tracking_number }}</td>
-            <td>{{ parcel.recipient_name }}</td>
-            <td>{{ parcel.seller.username }}</td>
-            <td>{{ parcel.status }}</td>
-            <td>{{ parcel.assigned_rider.username|default:"-" }}</td>
-            <td>{{ parcel.created_at|date:"Y-m-d H:i" }}</td>
-            <td>
-                {% if parcel.status == "Registered" or parcel.status == "Failed" %}
-                <form method="post" action="{% url 'assign_rider' parcel.pk %}" style="display:flex;gap:4px;align-items:center;">
-                    {% csrf_token %}
-                    <select name="rider" required>
-                        <option value="">Select rider</option>
-                        {% for rider in riders %}
-                        <option value="{{ rider.pk }}">{{ rider.username }}</option>
-                        {% endfor %}
-                    </select>
-                    <button type="submit" class="btn btn-primary btn-sm">Assign</button>
-                </form>
-                {% elif parcel.status == "Delivered" %}
-                <a href="{% url 'serve_proof' parcel.pk %}" class="btn btn-sm btn-success" target="_blank">View Proof</a>
-                {% else %}
-                —
-                {% endif %}
-            </td>
-        </tr>
+            <tr>
+                <td data-label="Tracking number"><a class="row-link trk" href="{% url 'parcel_detail' parcel.pk %}">{{ parcel.tracking_number }}</a></td>
+                <td data-label="Recipient">{{ parcel.recipient_name }}</td>
+                <td data-label="Seller">{{ parcel.seller.username }}</td>
+                <td data-label="Status"><span class="pill pill-{{ parcel.status|slugify }}">{{ parcel.status }}</span></td>
+                <td data-label="Rider">{{ parcel.assigned_rider.username|default:"—" }}</td>
+                <td data-label="Registered">{{ parcel.created_at|date:"j M, g:i A" }}</td>
+                <td data-label="Assign rider">
+                    {% if parcel.status in assignable and riders %}
+                    <form method="post" action="{% url 'assign_rider' parcel.pk %}" class="inline-form">
+                        {% csrf_token %}
+                        <label for="r-{{ parcel.pk }}" class="sr-only">Rider for {{ parcel.tracking_number }}</label>
+                        <select id="r-{{ parcel.pk }}" name="rider" required>
+                            <option value="">Select rider</option>
+                            {% for rider in riders %}<option value="{{ rider.pk }}" {% if rider.pk == parcel.assigned_rider_id %}selected{% endif %}>{{ rider.username }}</option>{% endfor %}
+                        </select>
+                        <button type="submit" class="btn btn-sm">{% if parcel.status == "Registered" %}Assign{% else %}Reassign{% endif %}</button>
+                    </form>
+                    {% elif parcel.status == "Delivered" %}
+                    <a href="{% url 'serve_proof' parcel.pk %}" target="_blank" rel="noopener">View proof</a>
+                    {% else %}<span class="muted">—</span>{% endif %}
+                </td>
+            </tr>
         {% empty %}
-        <tr><td colspan="7">No parcels found.</td></tr>
+            <tr><td colspan="7" class="empty">{% if search_query or status_filter %}No parcels match this filter. <a href="?">Show all parcels</a>.{% else %}No parcels have been registered yet.{% endif %}</td></tr>
         {% endfor %}
-    </tbody>
-</table>
-
-<p><a href="{% url 'admin_home' %}">← Back to Admin Home</a></p>
+        </tbody>
+    </table>
+    </div>
+    {% include "partials/pager.html" %}
+</section>
 {% endblock %}

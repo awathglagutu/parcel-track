@@ -1,6 +1,20 @@
 # ParcelTrack - Secure Parcel Tracking System (KirimCepat Sdn. Bhd.)
 
-## Setup
+## Quick start: the launcher
+
+**Windows:** double-click **`Start ParcelTrack.bat`**. **macOS/Linux:** run `./start_parceltrack.sh`.
+
+The launcher window (same look as the web app) does everything for you:
+
+1. Uses your Python if it already has the packages, otherwise creates a private `.venv` and installs `requirements.txt` (first run only, needs internet).
+2. Creates a `.env` file with a random `DJANGO_SECRET_KEY` the first time (P4: no secret in source code; `.env` is ignored by Git).
+3. Applies migrations, starts the server on http://127.0.0.1:8000 (or the next free port) and opens your browser.
+
+Buttons: **Start ParcelTrack**, **Open in browser**, **Stop**, **Create admin account** (password checked against the same 10-character rules; passed via environment variables, never on the command line), **Run security tests**, **Open project folder**. Closing the window stops the server. Text-only mode: `python launcher.py --cli`.
+
+The only requirement is Python 3.10+ from python.org (tick "Add python.exe to PATH" during install; it includes the window toolkit).
+
+## Manual setup
 
 Install dependencies, set a secret key in your environment, apply migrations, and start the development server:
 
@@ -12,6 +26,8 @@ python manage.py createsuperuser
 python manage.py runserver
 ```
 
+Instead of exporting the key each time you can put `DJANGO_SECRET_KEY=...` in a `.env` file in the project folder (the launcher creates one for you).
+
 On Windows PowerShell:
 ```powershell
 $env:DJANGO_SECRET_KEY = "your-secret-key"
@@ -19,6 +35,36 @@ python manage.py migrate
 python manage.py createsuperuser
 python manage.py runserver
 ```
+
+Optional environment variables:
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `DJANGO_DEBUG` | `false` | Set to `true` only while developing. When off, users see generic error pages and details go to `error.log`. |
+| `DJANGO_ALLOWED_HOSTS` | `localhost,127.0.0.1` | Comma-separated host names. |
+| `DJANGO_HTTPS` | `false` | Marks session and CSRF cookies `Secure`. |
+| `TRACK_RATE_LIMIT` | `10` | Public tracking lookups allowed per IP per minute. |
+
+A user created with `createsuperuser` is automatically given the **Admin** role.
+
+Personal data retention (P3) – run daily (cron / Windows Task Scheduler):
+```bash
+python manage.py anonymise_old_parcels          # anonymises recipients 12 months after delivery
+python manage.py anonymise_old_parcels --dry-run
+```
+
+## Interface
+
+One shared design in `templates/base.html` and `templates/partials/app.css` (included inline, so it works with `DEBUG` off and no static-file setup). Colour-coded status pills, a route-style status history, and a phone-first rider view (riders use Android phones over 4G). Tables collapse into stacked rows on small screens.
+
+| Page | URL | Who |
+|---|---|---|
+| Public tracking | `/track/` | Anyone |
+| Parcel detail (with address and history) | `/parcels/<id>/` | Owning seller, assigned rider, any admin |
+| My parcels (search + status filter, paginated) | `/seller/parcels/` | Seller |
+| My deliveries | `/rider/dashboard/` | Rider |
+| Parcel dashboard (counts by status, assign/reassign) | `/admin-dashboard/` | Admin |
+| Accounts (enable/disable riders **and sellers**) | `/admin-home/` | Admin |
 
 ---
 
@@ -73,3 +119,17 @@ The test suite includes 29 security test cases covering:
 - Cross-role privilege escalation attempts
 - Custom generic error handlers (403, 404, 500)
 - Verification that log files never record passwords
+
+
+---
+
+## Modules 2 and 3 – security controls added in the integration pass
+
+- **Server-side validation**: Malaysian phone format (normalised), name characters, address 5–300 chars, weight 0.01–50 kg, search ≤100 chars.
+- **No IDOR**: `/parcels/<id>/` checks ownership on every request; someone else's parcel returns the same 404 as a missing one, and the attempt is logged (`IDOR_BLOCKED`).
+- **Public tracking**: strict `TRK-XXXXXXXXXX` format check before any query, generic "not found" message, per-IP rate limit (HTTP 429), only status and time are loaded from the database.
+- **Assignment rules**: only Registered / Assigned / Failed parcels can be (re)assigned, enforced on the server.
+- **Proof photos**: size and pixel limits, real-content check, JPEG/PNG only, then **re-encoded** (strips EXIF/GPS metadata and appended payloads such as `<?php`), given a random name with the extension of the real format, stored in `private_uploads/` and served only to authorised users with `no-store` caching. A missing file returns 404, not a 500.
+- **Hardening**: `DEBUG` off by default, Malaysia time zone, `X-Frame-Options: DENY`, `nosniff`, strict referrer policy, upload size caps, lockout page for Axes, stack traces logged to `error.log` only.
+
+Extra security test cases live in `accounts/test_security_extra.py` and `delivery/test_security_extra.py` (105 tests in total).

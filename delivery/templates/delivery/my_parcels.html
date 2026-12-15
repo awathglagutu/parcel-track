@@ -1,42 +1,35 @@
 {% extends "base.html" %}
-{% block title %}My Parcels — ParcelTrack Lite{% endblock %}
+{% block title %}My parcels{% endblock %}
 {% block content %}
-<h1>My Parcels</h1>
-
-<p><a href="{% url 'register_parcel' %}" class="btn btn-primary">+ Register New Parcel</a></p>
-
-<div class="search-box">
-    <form method="get" action="{% url 'my_parcels' %}">
-        <input type="text" name="search" placeholder="Search Tracking No. or Recipient Name" value="{{ search_query }}">
-        <button type="submit" class="btn btn-success btn-sm">Search</button>
-        {% if search_query %}
-        <a href="{% url 'my_parcels' %}" class="btn btn-sm" style="background:#95a5a6;color:#fff;">Clear</a>
-        {% endif %}
-    </form>
+<div class="page-head">
+    <div>
+        <h1>My parcels</h1>
+        <p class="muted">Only parcels you registered are listed here.</p>
+    </div>
+    <a href="{% url 'register_parcel' %}" class="btn">Register a parcel</a>
 </div>
 
-<table>
-    <thead>
-        <tr>
-            <th>Tracking Number</th>
-            <th>Recipient Name</th>
-            <th>Status</th>
-            <th>Date Registered</th>
-        </tr>
-    </thead>
-    <tbody>
+<section class="panel panel-flush">
+    <div class="panel-head">{% include "partials/filters.html" %}</div>
+    <div class="table-wrap">
+    <table class="stack-sm">
+        <thead><tr><th>Tracking number</th><th>Recipient</th><th>Status</th><th>Registered</th></tr></thead>
+        <tbody>
         {% for parcel in parcels %}
-        <tr>
-            <td>{{ parcel.tracking_number }}</td>
-            <td>{{ parcel.recipient_name }}</td>
-            <td>{{ parcel.status }}</td>
-            <td>{{ parcel.created_at|date:"Y-m-d H:i" }}</td>
-        </tr>
+            <tr>
+                <td data-label="Tracking number"><a class="row-link trk" href="{% url 'parcel_detail' parcel.pk %}">{{ parcel.tracking_number }}</a></td>
+                <td data-label="Recipient">{{ parcel.recipient_name }}</td>
+                <td data-label="Status"><span class="pill pill-{{ parcel.status|slugify }}">{{ parcel.status }}</span></td>
+                <td data-label="Registered">{{ parcel.created_at|date:"j M Y, g:i A" }}</td>
+            </tr>
         {% empty %}
-        <tr>
-            <td colspan="4">No parcels found.</td>
-        </tr>
+            <tr><td colspan="4" class="empty">
+                {% if search_query or status_filter %}No parcels match your search.{% else %}You haven't registered any parcels yet. <a href="{% url 'register_parcel' %}">Register your first parcel</a>.{% endif %}
+            </td></tr>
         {% endfor %}
-    </tbody>
-</table>
+        </tbody>
+    </table>
+    </div>
+    {% include "partials/pager.html" %}
+</section>
 {% endblock %}

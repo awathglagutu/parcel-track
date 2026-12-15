@@ -1,7 +1,13 @@
 {% extends "base.html" %}
-{% block title %}500 Server Error — ParcelTrack Lite{% endblock %}
+{% block title %}Something went wrong{% endblock %}
 {% block content %}
-<h1>500 — Server Error</h1>
-<p>{{ message|default:"An internal error occurred. Please contact the administrator." }}</p>
-<p><a href="{% url 'login' %}">Return to Login</a></p>
+<div class="narrow error-page">
+    <div class="code">500</div>
+    <h1>Something went wrong</h1>
+    <p class="lede">{{ message }}</p>
+    <div class="actions">
+        {% if request.user.is_authenticated %}<a class="btn" href="{% url 'root' %}">Go to my home page</a>{% else %}<a class="btn" href="{% url 'login' %}">Log in</a>{% endif %}
+        <a class="btn btn-ghost" href="{% url 'public_track' %}">Track a parcel</a>
+    </div>
+</div>
 {% endblock %}

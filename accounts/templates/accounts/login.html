@@ -1,11 +1,24 @@
 {% extends "base.html" %}
-{% block title %}Log in — ParcelTrack Lite{% endblock %}
+{% block title %}Log in{% endblock %}
 {% block content %}
-<h1>Log in</h1>
-<form method="post">
-    {% csrf_token %}
-    {{ form.as_p }}
-    <button type="submit" class="btn btn-primary">Log in</button>
-</form>
-<p style="margin-top:12px;"><a href="{% url 'register' %}">Register as a Seller</a></p>
+<div class="auth">
+    <div class="auth-aside">
+        <h1>Parcels for northern Malaysia, tracked end to end.</h1>
+        <p class="lede">Sellers register parcels, riders record each delivery, and customers check progress online without calling the office.</p>
+        <ul>
+            <li>Sellers: register parcels and follow your shipments</li>
+            <li>Riders: see today's deliveries and upload proof photos</li>
+            <li>Admins: assign riders and watch every parcel's status</li>
+        </ul>
+    </div>
+    <div class="panel">
+        <h2>Log in</h2>
+        <form method="post" novalidate>
+            {% csrf_token %}
+            {% include "partials/form_body.html" %}
+            <button type="submit" class="btn btn-block">Log in</button>
+        </form>
+        <p class="small muted" style="margin:16px 0 0">Selling with KirimCepat? <a href="{% url 'register' %}">Create a seller account</a>.<br>Only want to check a parcel? <a href="{% url 'public_track' %}">Track it here</a>, no login needed.</p>
+    </div>
+</div>
 {% endblock %}
