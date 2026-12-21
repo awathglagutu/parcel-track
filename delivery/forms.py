@@ -5,7 +5,7 @@ from io import BytesIO
 
 from django import forms
 from django.core.files.uploadedfile import InMemoryUploadedFile
-from PIL import Image, UnidentifiedImageError
+from PIL import Image, ImageOps, UnidentifiedImageError
 
 from accounts.models import User
 from .models import Parcel
@@ -142,6 +142,8 @@ class ProofOfDeliveryForm(forms.Form):
                 if image_format not in ("JPEG", "PNG"):
                     raise forms.ValidationError("Only JPG and PNG images are allowed.")
                 image.load()
+                # Phones store "rotate me" in EXIF. Apply it before EXIF is dropped, or photos end up sideways.
+                image = ImageOps.exif_transpose(image)
                 clean = image.convert("RGB") if image_format == "JPEG" else image.copy()
         except forms.ValidationError:
             raise

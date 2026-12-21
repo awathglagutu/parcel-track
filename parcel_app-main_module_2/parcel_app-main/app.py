@@ -1,6 +1,6 @@
 from flask import Flask, render_template, request, redirect, url_for
 import sqlite3
-import random
+import secrets
 import string
 import os
 
@@ -45,7 +45,7 @@ init_db()
 # --- HELPER FUNCTIONS ---
 def generate_tracking_number():
     while True:
-        random_str = ''.join(random.choices(string.ascii_uppercase + string.digits, k=7))
+        random_str = ''.join(secrets.choice(string.ascii_uppercase + string.digits) for _ in range(10))
         tracking_num = f"TRK-{random_str}"
         
         conn = sqlite3.connect(DB_PATH)
@@ -157,4 +157,4 @@ def my_parcels():
     
     return render_template('my_parcels.html', parcels=parcels, search_query=search_query)
 if __name__ == '__main__':
-    app.run(debug=True)
+    app.run(debug=False)

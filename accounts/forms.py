@@ -1,5 +1,5 @@
 from django import forms
-from django.contrib.auth.forms import UserCreationForm
+from django.contrib.auth.forms import PasswordChangeForm, UserCreationForm
 from .models import User
 
 # The email box is a plain text input with autofill off. Some browsers crash when their
@@ -26,12 +26,6 @@ class SellerRegisterForm(UserCreationForm):
         fields = ("username", "email")      # NOTE: role is NOT a form field
         widgets = {"email": forms.EmailInput(attrs=EMAIL_WIDGET_ATTRS)}
 
-    def clean_password1(self):
-        p1 = self.cleaned_data.get("password1")
-        if p1 and len(p1) > 128:
-            raise forms.ValidationError("Password cannot exceed 128 characters.")
-        return p1
-
     def save(self, commit=True):
         user = super().save(commit=False)
         user.role = User.Role.SELLER        # forced server-side
@@ -47,3 +41,14 @@ class RiderCreateForm(SellerRegisterForm):
         if commit:
             user.save()
         return user
+
+
+class ChangePasswordForm(PasswordChangeForm):
+    """Django's form (checks the current password and P2 rules) plus: the new password must differ."""
+
+    def clean(self):
+        cleaned = super().clean()
+        old, new = cleaned.get("old_password"), cleaned.get("new_password1")
+        if old and new and old == new:
+            self.add_error("new_password1", "Choose a password that is different from your current one.")
+        return cleaned

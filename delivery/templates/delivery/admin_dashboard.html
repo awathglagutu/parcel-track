@@ -29,10 +29,10 @@
                 <td data-label="Recipient">{{ parcel.recipient_name }}</td>
                 <td data-label="Seller">{{ parcel.seller.username }}</td>
                 <td data-label="Status"><span class="pill pill-{{ parcel.status|slugify }}">{{ parcel.status }}</span></td>
-                <td data-label="Rider">{{ parcel.assigned_rider.username|default:"—" }}</td>
+                <td data-label="Rider">{{ parcel.assigned_rider.username|default:"—" }}{% if parcel.assigned_rider and not parcel.assigned_rider.is_active %} <span class="badge-disabled">Disabled</span>{% endif %}</td>
                 <td data-label="Registered">{{ parcel.created_at|date:"j M, g:i A" }}</td>
                 <td data-label="Assign rider">
-                    {% if parcel.status in assignable and riders %}
+                    {% if parcel.can_assign_rider and riders %}
                     <form method="post" action="{% url 'assign_rider' parcel.pk %}" class="inline-form">
                         {% csrf_token %}
                         <label for="r-{{ parcel.pk }}" class="sr-only">Rider for {{ parcel.tracking_number }}</label>

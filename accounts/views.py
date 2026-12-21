@@ -2,13 +2,15 @@ import logging
 from django.contrib import messages
 from django.contrib.auth import login, logout, update_session_auth_hash
 from django.contrib.auth.decorators import login_required
-from django.contrib.auth.forms import AuthenticationForm, PasswordChangeForm
+from django.contrib.auth.forms import AuthenticationForm
+from django.contrib.sessions.models import Session
 from django.core.exceptions import PermissionDenied
 from django.shortcuts import get_object_or_404, redirect, render
+from django.utils import timezone
 from django.views.decorators.http import require_POST
 
 from .decorators import role_required
-from .forms import RiderCreateForm, SellerRegisterForm
+from .forms import ChangePasswordForm, RiderCreateForm, SellerRegisterForm
 from .models import User
 from .signals import ip
 
@@ -85,7 +87,7 @@ def change_password(request):
     if not request.user.is_active:
         raise PermissionDenied
     if request.method == "POST":
-        form = PasswordChangeForm(user=request.user, data=request.POST)
+        form = ChangePasswordForm(user=request.user, data=request.POST)
         if form.is_valid():
             form.save()
             update_session_auth_hash(request, form.user)
@@ -95,8 +97,15 @@ def change_password(request):
         else:
             log.warning("PASSWORD_CHANGE_FAIL user=%s ip=%s", request.user.username, ip(request))
     else:
-        form = PasswordChangeForm(user=request.user)
+        form = ChangePasswordForm(user=request.user)
     return render(request, "accounts/change_password.html", {"form": form})
+
+
+def _end_sessions(account):
+    """Log the account out everywhere, so an old session cannot come back if it is enabled again."""
+    for session in Session.objects.filter(expire_date__gt=timezone.now()):
+        if session.get_decoded().get("_auth_user_id") == str(account.pk):
+            session.delete()
 
 
 @role_required("admin")
@@ -107,10 +116,17 @@ def toggle_rider_active(request, rider_id):
     account = get_object_or_404(User, id=rider_id, role__in=[User.Role.RIDER, User.Role.SELLER])
     account.is_active = not account.is_active
     account.save(update_fields=["is_active"])
+    if not account.is_active:
+        _end_sessions(account)
     status_str = "active" if account.is_active else "disabled"
     log.info("ACCOUNT_STATUS_CHANGE admin=%s user=%s role=%s status=%s ip=%s",
              request.user.username, account.username, account.role, status_str, ip(request))
     messages.success(request, f"{account.get_role_display()} '{account.username}' is now {status_str}.")
+    if account.role == User.Role.RIDER and not account.is_active:
+        waiting = account.assigned_parcels.filter(status__in=["Assigned", "Out for Delivery"]).count()
+        if waiting:
+            messages.warning(request, f"{waiting} undelivered parcel(s) are still with '{account.username}'. "
+                                      "Reassign them on the Parcel dashboard.")
     return redirect("admin_home")
 
 
