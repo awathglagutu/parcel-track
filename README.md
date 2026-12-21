@@ -8,7 +8,8 @@ The launcher window (same look as the web app) does everything for you:
 
 1. Uses your Python if it already has the packages, otherwise creates a private `.venv` and installs `requirements.txt` (first run only, needs internet).
 2. Creates a `.env` file with a random `DJANGO_SECRET_KEY` the first time (P4: no secret in source code; `.env` is ignored by Git).
-3. Applies migrations, starts the server on http://127.0.0.1:8000 (or the next free port) and opens your browser.
+3. Applies migrations and anonymises recipient details 12 months after delivery (P3).
+4. Starts the server on http://127.0.0.1:8000 (or the next free port) and opens your browser.
 
 Buttons: **Start ParcelTrack**, **Open in browser**, **Stop**, **Create admin account** (password checked against the same 10-character rules; passed via environment variables, never on the command line), **Run security tests**, **Open project folder**. Closing the window stops the server. Text-only mode: `python launcher.py --cli`.
 
@@ -47,7 +48,7 @@ Optional environment variables:
 
 A user created with `createsuperuser` is automatically given the **Admin** role.
 
-Personal data retention (P3) – run daily (cron / Windows Task Scheduler):
+Personal data retention (P3) – the launcher runs this at every start. On a server that stays on, run it daily (cron / Windows Task Scheduler):
 ```bash
 python manage.py anonymise_old_parcels          # anonymises recipients 12 months after delivery
 python manage.py anonymise_old_parcels --dry-run
@@ -89,10 +90,10 @@ Module 1 handles authentication, authorization, user role management, and core s
 6. **Security Logging without Passwords**: Security events are recorded in `security.log` via the `security` logger (logins, failed logins, logouts, lockouts, rider creation, status changes, and password changes). Passwords and credentials are never written to log files (`P5`).
 
 ### Security Policies Compliance (Item 2b)
-- **Policy P1 (Access Control)**: Least privilege role checks on the server. Rider accounts can be deactivated by Admins on the day they leave. Disabled accounts cannot log in.
-- **Policy P2 (Password and Authentication)**: Passwords must be at least 10 characters (`MinimumLengthValidator(min_length=10)`), non-numeric, and not commonly used.
+- **Policy P1 (Access Control)**: Least privilege role checks on the server. Rider accounts can be deactivated by Admins on the day they leave. Disabled accounts cannot log in, and disabling an account ends its open sessions. The admin is told how many undelivered parcels a disabled rider still has.
+- **Policy P2 (Password and Authentication)**: Passwords must be at least 10 characters (`MinimumLengthValidator(min_length=10)`), at most 128, non-numeric, not commonly used and not (nearly) the same as the username or email. A changed password must differ from the current one.
 - **Policy P4 (Secure Development)**: No secrets or credentials hardcoded in source code (`DJANGO_SECRET_KEY` loaded from environment). No real consumer data in test suites.
-- **Policy P5 (Logging and Incident Response)**: Security-relevant events logged without sensitive parameters. Brute force lockouts recorded.
+- **Policy P5 (Logging and Incident Response)**: Security-relevant events logged without sensitive parameters. Brute force lockouts recorded. Every line in `security.log` starts with the date and time, and control characters in user input are escaped so a log entry cannot be forged (`parceltrack/log_format.py`).
 
 ### Exception and Error Handling (Item 2c)
 - Custom error views and templates for `403 Forbidden`, `404 Not Found`, and `500 Server Error`.
@@ -105,7 +106,7 @@ Run the full test suite with:
 $env:DJANGO_SECRET_KEY = "test-secret-key"
 python manage.py test
 ```
-The test suite includes 29 security test cases covering:
+The Module 1 tests cover:
 - SQL injection attempts in login fields
 - Short and weak passwords (<10 characters)
 - Duplicate username registration
@@ -128,8 +129,10 @@ The test suite includes 29 security test cases covering:
 - **Server-side validation**: Malaysian phone format (normalised), name characters, address 5–300 chars, weight 0.01–50 kg, search ≤100 chars.
 - **No IDOR**: `/parcels/<id>/` checks ownership on every request; someone else's parcel returns the same 404 as a missing one, and the attempt is logged (`IDOR_BLOCKED`).
 - **Public tracking**: strict `TRK-XXXXXXXXXX` format check before any query, generic "not found" message, per-IP rate limit (HTTP 429), only status and time are loaded from the database.
-- **Assignment rules**: only Registered / Assigned / Failed parcels can be (re)assigned, enforced on the server.
-- **Proof photos**: size and pixel limits, real-content check, JPEG/PNG only, then **re-encoded** (strips EXIF/GPS metadata and appended payloads such as `<?php`), given a random name with the extension of the real format, stored in `private_uploads/` and served only to authorised users with `no-store` caching. A missing file returns 404, not a 500.
+- **Assignment rules**: only Registered / Assigned / Failed parcels can be (re)assigned, enforced on the server. A parcel that is Out for Delivery can be reassigned only if its rider's account has been disabled.
+- **Delivery outcome**: Delivered needs a photo; for Failed a photo is optional. A parcel has one photo, so a new attempt replaces the photo of the failed one.
+- **Django admin (`/admin/`)**: parcels, status history and proof photos are view-only there, because the case study does not let Admin register parcels or change a delivery status.
+- **Proof photos**: size and pixel limits, real-content check, JPEG/PNG only, then **re-encoded** (turned the right way up, then stripped of EXIF/GPS metadata and appended payloads such as `<?php`), given a random name with the extension of the real format, stored in `private_uploads/` and served only to authorised users with `no-store` caching. A missing file returns 404, not a 500.
 - **Hardening**: `DEBUG` off by default, Malaysia time zone, `X-Frame-Options: DENY`, `nosniff`, strict referrer policy, upload size caps, lockout page for Axes, stack traces logged to `error.log` only.
 
-Extra security test cases live in `accounts/test_security_extra.py` and `delivery/test_security_extra.py` (105 tests in total).
+Extra security test cases live in `accounts/test_security_extra.py` and `delivery/test_security_extra.py` (129 tests in total). Tests use a temporary upload folder and do not write to `security.log`. Recorded results per module are in `ParcelTrack security test cases.docx`.

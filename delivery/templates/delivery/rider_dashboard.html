@@ -43,9 +43,11 @@
                 <input type="file" id="photo-{{ parcel.pk }}" name="photo" accept="image/jpeg,image/png" capture="environment" required>
                 <button type="submit" class="btn btn-go btn-block">Mark delivered</button>
             </form>
-            <form method="post" action="{% url 'update_delivery_status' parcel.pk %}">
+            <form method="post" action="{% url 'update_delivery_status' parcel.pk %}" enctype="multipart/form-data" class="upload-row">
                 {% csrf_token %}
                 <input type="hidden" name="status" value="Failed">
+                <label for="failed-photo-{{ parcel.pk }}">Couldn't deliver? Add a photo of the attempt (optional)</label>
+                <input type="file" id="failed-photo-{{ parcel.pk }}" name="photo" accept="image/jpeg,image/png" capture="environment">
                 <button type="submit" class="btn btn-stop btn-block">Couldn't deliver, mark failed</button>
             </form>
             {% endif %}

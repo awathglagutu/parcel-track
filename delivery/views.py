@@ -11,6 +11,7 @@ from django.db import transaction
 from django.db.models import Count, Q
 from django.http import FileResponse, Http404
 from django.shortcuts import get_object_or_404, redirect, render
+from django.utils import timezone
 from django.views.decorators.http import require_POST
 
 from accounts.decorators import role_required
@@ -28,6 +29,7 @@ from .forms import (
 from .models import DeliveryHistory, Parcel, ProofOfDelivery
 
 log = logging.getLogger("security")
+error_log = logging.getLogger("parceltrack.errors")  # stack traces go to error.log, not security.log
 
 
 # ---------------------------------------------------------------------------
@@ -40,10 +42,6 @@ def _generate_tracking_number():
         tracking = f"TRK-{token}"
         if not Parcel.objects.filter(tracking_number=tracking).exists():
             return tracking
-
-
-# Statuses from which an admin may (re)assign a rider
-ASSIGNABLE_STATUSES = ("Registered", "Assigned", "Failed")
 
 
 # ===========================================================================
@@ -156,7 +154,7 @@ def parcel_detail(request, parcel_id):
             "has_proof": ProofOfDelivery.objects.filter(parcel=parcel).exists(),
             "riders": User.objects.filter(role=User.Role.RIDER, is_active=True).order_by("username")
             if request.user.role == User.Role.ADMIN else None,
-            "can_assign": parcel.status in ASSIGNABLE_STATUSES,
+            "can_assign": parcel.can_assign_rider,
         },
     )
 
@@ -279,7 +277,6 @@ def admin_dashboard(request):
             "form": form,
             "search_query": form.data.get("search", "") if form.is_bound else "",
             "status_filter": form.data.get("status", "") if form.is_bound else "",
-            "assignable": ASSIGNABLE_STATUSES,
             "status_choices": Parcel.STATUS_CHOICES,
         },
     )
@@ -288,43 +285,42 @@ def admin_dashboard(request):
 @role_required("admin")
 @require_POST
 def assign_rider(request, parcel_id):
-    """Admin assigns a rider to a parcel."""
+    """Admin assigns a rider to a parcel. The check and the change happen under one lock."""
     form = AssignRiderForm(request.POST)
-    next_url = "parcel_detail" if request.POST.get("next") == "detail" else "admin_dashboard"
     with transaction.atomic():
         parcel = get_object_or_404(Parcel.objects.select_for_update(), pk=parcel_id)
-        if parcel.status not in ASSIGNABLE_STATUSES:
+        if request.POST.get("next") == "detail":
+            back = redirect("parcel_detail", parcel_id=parcel.pk)
+        else:
+            back = redirect("admin_dashboard")
+
+        if not parcel.can_assign_rider:
             # Server-side rule: delivered / out-for-delivery parcels cannot be reassigned.
             messages.error(request, f"Parcel {parcel.tracking_number} is {parcel.status} and cannot be reassigned.")
-            return redirect(next_url, parcel_id=parcel.pk) if next_url == "parcel_detail" else redirect(next_url)
-    if form.is_valid():
+            return back
+        if not form.is_valid():
+            messages.error(request, "Invalid rider selection.")
+            return back
         rider = form.cleaned_data["rider"]
-        with transaction.atomic():
-            parcel.assigned_rider = rider
-            parcel.status = "Assigned"
-            parcel.save(update_fields=["assigned_rider", "status"])
+        if parcel.status == "Assigned" and parcel.assigned_rider_id == rider.pk:
+            # Nothing changes, so no extra entry in the status history.
+            messages.info(request, f"Parcel {parcel.tracking_number} is already assigned to {rider.username}.")
+            return back
 
-            DeliveryHistory.objects.create(
-                parcel=parcel,
-                status="Assigned",
-                updated_by=request.user,
-            )
-        log.info(
-            "PARCEL_ASSIGN tracking=%s rider=%s admin=%s ip=%s",
-            parcel.tracking_number,
-            rider.username,
-            request.user.username,
-            ip(request),
-        )
-        messages.success(
-            request,
-            f"Parcel {parcel.tracking_number} assigned to rider {rider.username}.",
-        )
-    else:
-        messages.error(request, "Invalid rider selection.")
-    if next_url == "parcel_detail":
-        return redirect("parcel_detail", parcel_id=parcel.pk)
-    return redirect("admin_dashboard")
+        parcel.assigned_rider = rider
+        parcel.status = "Assigned"
+        parcel.save(update_fields=["assigned_rider", "status"])
+        DeliveryHistory.objects.create(parcel=parcel, status="Assigned", updated_by=request.user)
+
+    log.info(
+        "PARCEL_ASSIGN tracking=%s rider=%s admin=%s ip=%s",
+        parcel.tracking_number,
+        rider.username,
+        request.user.username,
+        ip(request),
+    )
+    messages.success(request, f"Parcel {parcel.tracking_number} assigned to rider {rider.username}.")
+    return back
 
 
 # ===========================================================================
@@ -347,51 +343,96 @@ def rider_dashboard(request):
     return render(request, "delivery/rider_dashboard.html", context)
 
 
+ALLOWED_TRANSITIONS = {
+    "Assigned": ("Out for Delivery",),
+    "Out for Delivery": ("Delivered", "Failed"),
+}
+
+
+def _save_photo(parcel, rider, photo):
+    """Store the photo for this delivery attempt. A parcel has one photo: a new attempt after a
+    failed one replaces it. The old file is removed only once the database change is committed."""
+    proof = ProofOfDelivery.objects.filter(parcel=parcel).first() or ProofOfDelivery(parcel=parcel)
+    storage, old_name = proof.photo.storage, proof.photo.name
+    proof.uploaded_by = rider
+    proof.uploaded_at = timezone.now()
+    proof.photo.save(photo.name, photo, save=False)
+    try:
+        proof.save()
+    except Exception:
+        storage.delete(proof.photo.name)
+        raise
+    if old_name:
+        transaction.on_commit(lambda: storage.delete(old_name))
+    return proof
+
+
+def _change_status(request, parcel_id, new_status, photo=None):
+    """Move one of the rider's own parcels to new_status. Returns False if that step is not allowed."""
+    proof = None
+    try:
+        with transaction.atomic():
+            parcel = get_object_or_404(
+                Parcel.objects.select_for_update(),
+                pk=parcel_id,
+                assigned_rider=request.user,
+            )
+            if new_status not in ALLOWED_TRANSITIONS.get(parcel.status, ()):
+                return False
+            if photo:
+                proof = _save_photo(parcel, request.user, photo)
+            parcel.status = new_status
+            parcel.save(update_fields=["status"])
+            DeliveryHistory.objects.create(parcel=parcel, status=new_status, updated_by=request.user)
+    except Exception:
+        if proof:  # the database change was rolled back, so do not leave the file behind
+            proof.photo.storage.delete(proof.photo.name)
+        raise
+
+    log.info(
+        "PARCEL_STATUS tracking=%s status=%s rider=%s ip=%s",
+        parcel.tracking_number, new_status, request.user.username, ip(request),
+    )
+    if photo:
+        log.info(
+            "PROOF_UPLOAD tracking=%s status=%s rider=%s ip=%s",
+            parcel.tracking_number, new_status, request.user.username, ip(request),
+        )
+    return True
+
+
 @role_required("rider")
 @require_POST
 def update_delivery_status(request, parcel_id):
-    """Rider updates delivery status with valid-transition enforcement."""
-    allowed_transitions = {
-        "Assigned": ["Out for Delivery"],
-        "Out for Delivery": ["Failed"],
-    }
-
+    """Rider starts a delivery or marks it failed (a photo of the failed attempt is optional).
+    Delivered is not accepted here: it needs a photo and goes through upload_delivery_proof."""
     form = StatusUpdateForm(request.POST)
     if not form.is_valid():
         messages.error(request, "Invalid status value.")
         return redirect("rider_dashboard")
-
     new_status = form.cleaned_data["status"]
 
-    with transaction.atomic():
-        parcel = get_object_or_404(
-            Parcel.objects.select_for_update(),
-            pk=parcel_id,
-            assigned_rider=request.user,
-        )
-
-        allowed = allowed_transitions.get(parcel.status, [])
-        if new_status not in allowed:
-            messages.error(request, "Invalid delivery status update.")
+    photo = None
+    if new_status == "Failed" and request.FILES.get("photo"):
+        photo_form = ProofOfDeliveryForm(request.POST, request.FILES)
+        if not photo_form.is_valid():
+            messages.error(request, "Invalid photo. Upload a JPG or PNG under 5 MB.")
             return redirect("rider_dashboard")
+        photo = photo_form.cleaned_data["photo"]
 
-        parcel.status = new_status
-        parcel.save(update_fields=["status"])
+    try:
+        changed = _change_status(request, parcel_id, new_status, photo)
+    except Http404:
+        raise
+    except Exception:
+        error_log.exception("Delivery status update failed for parcel id %s", parcel_id)
+        messages.error(request, "Update failed. Please try again.")
+        return redirect("rider_dashboard")
 
-        DeliveryHistory.objects.create(
-            parcel=parcel,
-            status=new_status,
-            updated_by=request.user,
-        )
-
-    log.info(
-        "PARCEL_STATUS tracking=%s status=%s rider=%s ip=%s",
-        parcel.tracking_number,
-        new_status,
-        request.user.username,
-        ip(request),
-    )
-    messages.success(request, "Delivery status updated successfully!")
+    if changed:
+        messages.success(request, "Delivery status updated successfully!")
+    else:
+        messages.error(request, "Invalid delivery status update.")
     return redirect("rider_dashboard")
 
 
@@ -404,65 +445,19 @@ def upload_delivery_proof(request, parcel_id):
         messages.error(request, "Invalid photo. Upload a JPG or PNG under 5 MB.")
         return redirect("rider_dashboard")
 
-    saved_file_name = None
-    saved_storage = None
-
     try:
-        with transaction.atomic():
-            parcel = get_object_or_404(
-                Parcel.objects.select_for_update(),
-                pk=parcel_id,
-                assigned_rider=request.user,
-            )
-
-            if parcel.status != "Out for Delivery":
-                messages.error(request, "Parcel must be Out for Delivery.")
-                return redirect("rider_dashboard")
-
-            if ProofOfDelivery.objects.filter(parcel=parcel).exists():
-                messages.error(request, "Proof of delivery already exists.")
-                return redirect("rider_dashboard")
-
-            proof = ProofOfDelivery(
-                parcel=parcel,
-                uploaded_by=request.user,
-            )
-            proof.photo = form.cleaned_data["photo"]
-            proof.photo.save(proof.photo.name, proof.photo.file, save=False)
-
-            saved_file_name = proof.photo.name
-            saved_storage = proof.photo.storage
-
-            proof.save()
-
-            parcel.status = "Delivered"
-            parcel.save(update_fields=["status"])
-
-            DeliveryHistory.objects.create(
-                parcel=parcel,
-                status="Delivered",
-                updated_by=request.user,
-            )
-
-    except (Http404, PermissionDenied):
+        changed = _change_status(request, parcel_id, "Delivered", form.cleaned_data["photo"])
+    except Http404:
         raise
     except Exception:
-        if saved_file_name and saved_storage:
-            try:
-                saved_storage.delete(saved_file_name)
-            except Exception:
-                log.exception("Failed to clean up proof file")
-        log.exception("Proof of delivery upload failed")
+        error_log.exception("Proof of delivery upload failed for parcel id %s", parcel_id)
         messages.error(request, "Upload failed. Please try again.")
         return redirect("rider_dashboard")
 
-    log.info(
-        "PROOF_UPLOAD tracking=%s rider=%s ip=%s",
-        parcel.tracking_number,
-        request.user.username,
-        ip(request),
-    )
-    messages.success(request, "Photo uploaded and parcel marked as Delivered!")
+    if changed:
+        messages.success(request, "Photo uploaded and parcel marked as Delivered!")
+    else:
+        messages.error(request, "Parcel must be Out for Delivery.")
     return redirect("rider_dashboard")
 
 

@@ -8,7 +8,8 @@ What it does, in order:
   2. Creates a .env file with a random DJANGO_SECRET_KEY the first time (P4:
      the key is never written in source code; .env is ignored by Git).
   3. Applies database migrations.
-  4. Starts the server on http://127.0.0.1:8000 (or the next free port) and
+  4. Anonymises recipient details 12 months after delivery (P3).
+  5. Starts the server on http://127.0.0.1:8000 (or the next free port) and
      opens it in your browser.
 
 Only the Python standard library is used here, so the launcher itself needs no
@@ -146,6 +147,13 @@ def ensure_python(say):
     return py
 
 
+def run_retention(python, say):
+    """Policy P3: anonymise recipients 12 months after delivery. Runs at every start, so nobody has to
+    remember it. A problem here is reported but never stops the app from starting."""
+    if run_streamed([python, "manage.py", "anonymise_old_parcels"], say) != 0:
+        say("The 12-month personal data clean-up did not finish. See the messages above.")
+
+
 def free_port(start=8000):
     for port in range(start, start + 20):
         with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
@@ -188,6 +196,7 @@ def run_cli():
         say("Applying database migrations …")
         if run_streamed([py, "manage.py", "migrate", "--noinput"], say) != 0:
             raise RuntimeError("Migrations failed.")
+        run_retention(py, say)
         port = free_port()
         url = f"http://127.0.0.1:{port}/"
         say(f"\nParcelTrack is starting at {url}  (press Ctrl+C to stop)\n")
@@ -409,6 +418,7 @@ def run_gui():
             self.say("Applying database migrations …")
             if run_streamed([self.python, "manage.py", "migrate", "--noinput"], self.say) != 0:
                 raise RuntimeError("Database migrations failed. See the messages above.")
+            run_retention(self.python, self.say)
 
         # ----- actions --------------------------------------------------------
         def start(self):

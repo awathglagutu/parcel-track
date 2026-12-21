@@ -28,8 +28,8 @@
             <h2>Delivery</h2>
             <dl class="kv">
                 {% if request.user.role != 'seller' %}<dt>Seller</dt><dd>{{ parcel.seller.username }}</dd>{% endif %}
-                <dt>Rider</dt><dd>{{ parcel.assigned_rider.username|default:"Not assigned yet" }}</dd>
-                <dt>Proof photo</dt><dd>{% if has_proof %}<a href="{% url 'serve_proof' parcel.pk %}" target="_blank" rel="noopener">View proof of delivery</a>{% else %}<span class="muted">None yet</span>{% endif %}</dd>
+                <dt>Rider</dt><dd>{{ parcel.assigned_rider.username|default:"Not assigned yet" }}{% if request.user.role == "admin" and parcel.assigned_rider and not parcel.assigned_rider.is_active %} <span class="badge-disabled">Disabled</span>{% endif %}</dd>
+                <dt>Proof photo</dt><dd>{% if has_proof %}<a href="{% url 'serve_proof' parcel.pk %}" target="_blank" rel="noopener">{% if parcel.status == "Delivered" %}View proof of delivery{% else %}View photo of the failed attempt{% endif %}</a>{% else %}<span class="muted">None yet</span>{% endif %}</dd>
             </dl>
             {% if riders is not None and can_assign %}
             <form method="post" action="{% url 'assign_rider' parcel.pk %}" class="filters" style="margin-top:18px">

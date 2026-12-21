@@ -5,7 +5,7 @@ from django.conf import settings
 from django.db import models
 from django.core.files.storage import FileSystemStorage
 
-_private_storage = FileSystemStorage(location=settings.BASE_DIR / "private_uploads")
+_private_storage = FileSystemStorage(location=settings.PRIVATE_UPLOAD_ROOT)
 
 
 def private_proof_storage():
@@ -53,6 +53,19 @@ class Parcel(models.Model):
 
     def __str__(self):
         return self.tracking_number
+
+    @property
+    def can_assign_rider(self):
+        """Whether an admin may (re)assign a rider now.
+
+        A parcel that is out for delivery stays with its rider, unless that rider's account
+        has been disabled (P1); otherwise nobody could ever finish the delivery.
+        """
+        if self.status in ("Registered", "Assigned", "Failed"):
+            return True
+        return self.status == "Out for Delivery" and (
+            self.assigned_rider is None or not self.assigned_rider.is_active
+        )
 
 
 class DeliveryHistory(models.Model):

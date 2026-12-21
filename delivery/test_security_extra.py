@@ -13,6 +13,7 @@ from io import BytesIO, StringIO
 
 from PIL import Image
 
+from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.core.cache import cache
 from django.core.files.storage import FileSystemStorage
@@ -296,3 +297,144 @@ class DataRetentionTests(TestCase):
         self.assertEqual(old.recipient_name, "[anonymised]")
         self.assertEqual(old.recipient_address, "[anonymised]")
         self.assertEqual(recent.recipient_name, "Test Person")
+
+
+def photo_file(fmt="PNG", size=(20, 10), name="photo.png", exif=None):
+    buf = BytesIO()
+    Image.new("RGB", size, "red").save(buf, format=fmt, **({"exif": exif} if exif else {}))
+    return SimpleUploadedFile(name, buf.getvalue())
+
+
+class DeliveryOutcomeTests(TestCase):
+    """Module 3 - recording Delivered or Failed, with a photo."""
+
+    def setUp(self):
+        self.seller = User.objects.create_user(username="s1", password="StrongPass!456")
+        self.rider = User.objects.create_user(username="r1", password="StrongPass!456", role=User.Role.RIDER)
+        self.rider2 = User.objects.create_user(username="r2", password="StrongPass!456", role=User.Role.RIDER)
+        self.admin = User.objects.create_user(username="a1", password="StrongPass!456", role=User.Role.ADMIN)
+        self.parcel = make_parcel(self.seller, status="Out for Delivery", rider=self.rider)
+
+    def fail(self, **data):
+        self.client.force_login(self.rider)
+        response = self.client.post(reverse("update_delivery_status", args=[self.parcel.pk]),
+                                    {"status": "Failed", **data})
+        self.parcel.refresh_from_db()
+        return response
+
+    def assign(self, rider):
+        self.client.force_login(self.admin)
+        self.client.post(reverse("assign_rider", args=[self.parcel.pk]), {"rider": rider.pk})
+        self.parcel.refresh_from_db()
+
+    def test_failed_can_be_recorded_with_a_photo(self):
+        self.fail(photo=photo_file())
+        self.assertEqual(self.parcel.status, "Failed")
+        self.assertEqual(self.parcel.proof.uploaded_by, self.rider)
+
+    def test_failed_can_be_recorded_without_a_photo(self):
+        self.fail()
+        self.assertEqual(self.parcel.status, "Failed")
+        self.assertFalse(ProofOfDelivery.objects.exists())
+
+    def test_failed_with_a_fake_photo_changes_nothing(self):
+        self.fail(photo=SimpleUploadedFile("shell.php.jpg", b"<?php system('id'); ?>"))
+        self.assertEqual(self.parcel.status, "Out for Delivery")
+        self.assertFalse(ProofOfDelivery.objects.exists())
+
+    def test_second_attempt_can_be_delivered_and_replaces_the_failed_photo(self):
+        self.fail(photo=photo_file())
+        proof = self.parcel.proof
+        storage, first = proof.photo.storage, proof.photo.name
+        self.assign(self.rider2)
+        self.client.force_login(self.rider2)
+        self.client.post(reverse("update_delivery_status", args=[self.parcel.pk]), {"status": "Out for Delivery"})
+        with self.captureOnCommitCallbacks(execute=True):
+            self.client.post(reverse("upload_delivery_proof", args=[self.parcel.pk]), {"photo": photo_file()})
+        self.parcel.refresh_from_db()
+        self.assertEqual(self.parcel.status, "Delivered")
+        proof = ProofOfDelivery.objects.get(parcel=self.parcel)
+        self.assertEqual(proof.uploaded_by, self.rider2)
+        self.assertNotEqual(proof.photo.name, first)
+        self.assertFalse(storage.exists(first))
+
+    def test_delivered_cannot_be_set_without_the_photo_step(self):
+        self.client.force_login(self.rider)
+        self.client.post(reverse("update_delivery_status", args=[self.parcel.pk]), {"status": "Delivered"})
+        self.parcel.refresh_from_db()
+        self.assertEqual(self.parcel.status, "Out for Delivery")
+
+    def test_delivered_is_logged_as_a_status_change_without_personal_data(self):
+        self.client.force_login(self.rider)
+        with self.assertLogs("security", level="INFO") as captured:
+            self.client.post(reverse("upload_delivery_proof", args=[self.parcel.pk]), {"photo": photo_file()})
+        text = "\n".join(captured.output)
+        self.assertIn("PARCEL_STATUS tracking=TRK-1234567890 status=Delivered rider=r1", text)
+        for private in ("Test Person", "0123456789", "Jalan Contoh"):
+            self.assertNotIn(private, text)
+
+    def test_sideways_phone_photo_is_stored_upright(self):
+        exif = Image.Exif()
+        exif[0x0112] = 6  # "rotate 90 degrees to display"
+        self.client.force_login(self.rider)
+        self.client.post(reverse("upload_delivery_proof", args=[self.parcel.pk]),
+                         {"photo": photo_file("JPEG", (60, 30), "p.jpg", exif)})
+        with self.parcel.proof.photo.open("rb") as f:
+            stored = Image.open(BytesIO(f.read()))
+        self.assertEqual(stored.size, (30, 60))
+
+    def test_parcel_out_with_an_active_rider_cannot_be_reassigned(self):
+        self.assign(self.rider2)
+        self.assertEqual(self.parcel.assigned_rider, self.rider)
+        self.assertEqual(self.parcel.status, "Out for Delivery")
+
+    def test_parcel_out_with_a_disabled_rider_can_be_reassigned(self):
+        self.client.force_login(self.admin)
+        response = self.client.post(reverse("toggle_rider_active", args=[self.rider.pk]), follow=True)
+        self.assertContains(response, "1 undelivered parcel(s) are still with")
+        self.assertContains(self.client.get(reverse("admin_dashboard")), "Reassign")
+        self.assign(self.rider2)
+        self.assertEqual(self.parcel.assigned_rider, self.rider2)
+        self.assertEqual(self.parcel.status, "Assigned")
+
+    def test_assigning_the_same_rider_twice_adds_no_history(self):
+        parcel = make_parcel(self.seller, "TRK-0000000CCC")
+        self.client.force_login(self.admin)
+        for _ in range(2):
+            self.client.post(reverse("assign_rider", args=[parcel.pk]), {"rider": self.rider.pk})
+        self.assertEqual(parcel.history.filter(status="Assigned").count(), 1)
+
+
+class DjangoAdminAccessTests(TestCase):
+    """Section 5 - Admin may view parcels but not register them or change a delivery status."""
+
+    def setUp(self):
+        self.root = User.objects.create_superuser(username="root1", password="StrongPass!456")
+        self.seller = User.objects.create_user(username="s1", password="StrongPass!456")
+        self.parcel = make_parcel(self.seller)
+        self.client.force_login(self.root)
+
+    def test_parcels_can_be_viewed_but_not_added_changed_or_deleted(self):
+        base = "/admin/delivery/parcel/"
+        self.assertEqual(self.client.get(f"{base}{self.parcel.pk}/change/").status_code, 200)
+        self.assertEqual(self.client.get(f"{base}add/").status_code, 403)
+        self.assertEqual(self.client.post(f"{base}{self.parcel.pk}/change/", {"status": "Delivered"}).status_code, 403)
+        self.assertEqual(self.client.post(f"{base}{self.parcel.pk}/delete/", {"post": "yes"}).status_code, 403)
+        self.parcel.refresh_from_db()
+        self.assertEqual(self.parcel.status, "Registered")
+
+    def test_status_history_cannot_be_changed_or_deleted(self):
+        entry = self.parcel.history.first()
+        base = f"/admin/delivery/deliveryhistory/{entry.pk}/"
+        self.assertEqual(self.client.post(f"{base}change/", {"status": "Failed"}).status_code, 403)
+        self.assertEqual(self.client.post(f"{base}delete/", {"post": "yes"}).status_code, 403)
+        self.assertTrue(DeliveryHistory.objects.filter(pk=entry.pk).exists())
+
+    def test_seller_cannot_open_the_django_admin(self):
+        self.client.force_login(self.seller)
+        self.assertEqual(self.client.get("/admin/delivery/parcel/").status_code, 302)
+
+
+class TestIsolationTests(TestCase):
+    def test_test_run_does_not_use_the_real_upload_folder(self):
+        self.assertNotEqual(settings.PRIVATE_UPLOAD_ROOT, settings.BASE_DIR / "private_uploads")

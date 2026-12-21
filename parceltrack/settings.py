@@ -10,12 +10,19 @@ For the full list of settings and their values, see
 https://docs.djangoproject.com/en/6.1/ref/settings/
 """
 
-from pathlib import Path
+import atexit
 import os
+import shutil
+import sys
+import tempfile
 from datetime import timedelta
+from pathlib import Path
 
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
 BASE_DIR = Path(__file__).resolve().parent.parent
+
+# `manage.py test` must not write into the real security.log or private_uploads folder.
+TESTING = sys.argv[1:2] == ["test"]
 
 
 # Quick-start development settings - unsuitable for production
@@ -83,6 +90,13 @@ SECURE_CROSS_ORIGIN_OPENER_POLICY = "same-origin"
 FILE_UPLOAD_MAX_MEMORY_SIZE = 5 * 1024 * 1024
 DATA_UPLOAD_MAX_MEMORY_SIZE = 6 * 1024 * 1024
 DATA_UPLOAD_MAX_NUMBER_FIELDS = 200
+
+# Proof photos live outside any web-served folder and are only sent out by the serve_proof view.
+if TESTING:
+    PRIVATE_UPLOAD_ROOT = Path(tempfile.mkdtemp(prefix="parceltrack-test-"))
+    atexit.register(shutil.rmtree, PRIVATE_UPLOAD_ROOT, ignore_errors=True)
+else:
+    PRIVATE_UPLOAD_ROOT = BASE_DIR / "private_uploads"
 
 MIDDLEWARE = [
     'django.middleware.security.SecurityMiddleware',
@@ -161,6 +175,15 @@ AUTH_PASSWORD_VALIDATORS = [
     {
         'NAME': 'django.contrib.auth.password_validation.NumericPasswordValidator',
     },
+    {
+        # Refuses a password that is (nearly) the same as the username or email.
+        'NAME': 'django.contrib.auth.password_validation.UserAttributeSimilarityValidator',
+        'OPTIONS': {'max_similarity': 0.8},
+    },
+    {
+        'NAME': 'accounts.validators.MaximumLengthValidator',
+        'OPTIONS': {'max_length': 128},
+    },
 ]
 
 
@@ -196,20 +219,38 @@ MAILERS = {
     },
 }
 
+_LOG_HANDLER = "logging.NullHandler" if TESTING else "logging.FileHandler"
+
+
+def _log_file(name):
+    return {} if TESTING else {"filename": BASE_DIR / name, "encoding": "utf-8"}
+
+
 LOGGING = {
     "version": 1,
     "disable_existing_loggers": False,
+    "formatters": {
+        # Date and time on every line (P5). See parceltrack/log_format.py.
+        "security": {
+            "()": "parceltrack.log_format.SecurityFormatter",
+            "format": "%(asctime)s %(levelname)s %(message)s",
+        },
+        "error": {
+            "()": "parceltrack.log_format.TimestampFormatter",
+            "format": "%(asctime)s %(levelname)s %(name)s %(message)s",
+        },
+    },
     "handlers": {
         "security_file": {
-            "class": "logging.FileHandler",
-            "filename": BASE_DIR / "security.log",
-            "encoding": "utf-8",
+            "class": _LOG_HANDLER,
+            "formatter": "security",
+            **_log_file("security.log"),
         },
         "error_file": {
-            "class": "logging.FileHandler",
-            "filename": BASE_DIR / "error.log",
-            "encoding": "utf-8",
+            "class": _LOG_HANDLER,
+            "formatter": "error",
             "level": "ERROR",
+            **_log_file("error.log"),
         },
     },
     "loggers": {
@@ -220,6 +261,11 @@ LOGGING = {
         },
         # Technical details (stack traces) go to error.log only, never to the browser.
         "django.request": {
+            "handlers": ["error_file"],
+            "level": "ERROR",
+            "propagate": False,
+        },
+        "parceltrack.errors": {
             "handlers": ["error_file"],
             "level": "ERROR",
             "propagate": False,
